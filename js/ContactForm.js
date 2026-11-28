@@ -154,7 +154,7 @@ export class ContactForm {
         const isMsgValid = this.validateMessage(true);
 
         if (isNameValid && isEmailValid && isSubjValid && isMsgValid) {
-            const backendUrl = "https://portfolio-backend.dchiruk.workers.dev/"
+            const backendUrl = "https://portfolio-backend.chyruk.workers.dev/"
 
             const originalText = this.sendBtn.textContent;
             this.sendBtn.textContent = "Sending...";
