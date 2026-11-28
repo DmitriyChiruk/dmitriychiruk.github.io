@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "preview": "wrangler pages dev ./dist",
+    "preview": "wrangler dev",
     "db:init": "wrangler d1 execute portfolio-db --local --file=db/schema.sql",
     "db:seed": "wrangler d1 execute portfolio-db --local --file=db/seed.sql",
     "db:reset": "npm run db:init && npm run db:seed",
