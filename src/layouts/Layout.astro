@@ -78,12 +78,13 @@ const personJsonLd =
       rel="stylesheet"
     />
 
-    <!-- No-flash theme initialization (light by default unless user chose dark) -->
+    <!-- No-flash theme initialization (follows OS prefers-color-scheme unless user toggled manually) -->
     <script is:inline>
       (function () {
         try {
           const saved = localStorage.getItem('portfolio-theme');
-          if (saved === 'dark') {
+          const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (saved === 'dark' || (!saved && prefersDark)) {
             document.documentElement.classList.add('dark');
           } else {
             document.documentElement.classList.remove('dark');

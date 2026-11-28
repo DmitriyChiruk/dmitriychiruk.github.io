@@ -1730,7 +1730,17 @@ function ProfileManager({
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-zinc-800 p-4 space-y-2">
-          <p className="text-xs font-semibold">Resume PDF (Download CV)</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold">Resume PDF (Download CV)</p>
+            <a
+              href="/cv"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+            >
+              Auto-generated /cv &rarr;
+            </a>
+          </div>
           <input
             value={form.cvUrl}
             onChange={(e) => setForm({ ...form, cvUrl: e.target.value })}

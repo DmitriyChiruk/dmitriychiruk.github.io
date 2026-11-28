@@ -1,0 +1,263 @@
+---
+import Layout from '@/layouts/Layout.astro';
+import { getPortfolioData } from '@/lib/db';
+
+const env = Astro.locals.runtime?.env;
+const data = await getPortfolioData(env?.DB);
+const { profile, experience, skills, projects, education } = data;
+
+const fullName = `${profile.firstName} ${profile.lastName}`.trim();
+const siteUrl = (env?.PUBLIC_SITE_URL || Astro.url.origin).replace(/\/+$/, '');
+
+const skillGroups = skills.reduce<Record<string, typeof skills>>((acc, s) => {
+  if (!acc[s.category]) acc[s.category] = [];
+  acc[s.category].push(s);
+  return acc;
+}, {});
+
+const universities = education.filter((e) => e.kind === 'university');
+const courses = education.filter((e) => e.kind === 'course');
+const cvProjects = projects.filter((p) => p.featured).slice(0, 4);
+const displayProjects = cvProjects.length > 0 ? cvProjects : projects.slice(0, 4);
+
+const phoneLink = profile.socialLinks.find((s) => s.platform === 'phone');
+const webLinks = profile.socialLinks.filter(
+  (s) => s.href.startsWith('http') && ['linkedin', 'github', 'gitlab'].includes(s.platform)
+);
+---
+
+<Layout
+  title={`${fullName} — CV`}
+  description={`Curriculum Vitae of ${fullName} — ${profile.title}`}
+  profile={profile}
+  siteUrl={`${siteUrl}/cv`}
+  noIndex={true}
+>
+  <!-- Top Action Bar (hidden in print/PDF) -->
+  <div
+    class="print:hidden sticky top-0 z-30 border-b border-slate-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md"
+  >
+    <div class="max-w-[820px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <a
+        href="/"
+        class="inline-flex items-center gap-1.5 text-xs font-mono font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
+      >
+        &larr; Back to Portfolio
+      </a>
+
+      <div class="flex items-center gap-2">
+        {
+          profile.cvUrl && (
+            <a
+              href={profile.cvUrl}
+              download={profile.cvFilename || 'CV.pdf'}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800"
+            >
+              Uploaded PDF
+            </a>
+          )
+        }
+        <button
+          type="button"
+          onclick="window.print()"
+          class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+        >
+          Print / Save as PDF
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- A4 Printable Sheet -->
+  <main class="flex-1 py-8 px-4 print:p-0 bg-slate-100 dark:bg-zinc-950 print:bg-white">
+    <article
+      class="max-w-[820px] mx-auto bg-white text-slate-900 rounded-2xl print:rounded-none shadow-sm print:shadow-none border border-slate-200 print:border-0 p-8 sm:p-11 print:p-0 space-y-6 text-[13px] leading-[1.45]"
+    >
+      <!-- Header -->
+      <header class="border-b border-slate-200 pb-4 space-y-1.5">
+        <h1 class="text-3xl font-bold tracking-tight text-slate-950">{fullName}</h1>
+        <p class="text-base font-semibold text-blue-700">{profile.title}</p>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 pt-1">
+          {profile.locationLiveIn && <span>{profile.locationLiveIn}</span>}
+          {
+            phoneLink && (
+              <>
+                <span class="text-slate-300">|</span>
+                <a href={phoneLink.href} class="hover:underline">
+                  {phoneLink.text}
+                </a>
+              </>
+            )
+          }
+          {
+            profile.email && (
+              <>
+                <span class="text-slate-300">|</span>
+                <a href={`mailto:${profile.email}`} class="text-blue-700 hover:underline">
+                  {profile.email}
+                </a>
+              </>
+            )
+          }
+          {
+            webLinks.map((link) => (
+              <>
+                <span class="text-slate-300">|</span>
+                <a
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-blue-700 hover:underline"
+                >
+                  {link.label}
+                </a>
+              </>
+            ))
+          }
+          <span class="text-slate-300">|</span>
+          <a href={siteUrl} class="text-blue-700 hover:underline">
+            Portfolio
+          </a>
+        </div>
+      </header>
+
+      <!-- Professional Summary -->
+      {
+        (profile.summary.length > 0 || profile.tagline) && (
+          <section class="space-y-1.5">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
+              Professional Summary
+            </h2>
+            <div class="space-y-1.5 text-slate-700">
+              {profile.summary.length > 0 ? (
+                profile.summary.map((p) => <p>{p}</p>)
+              ) : (
+                <p>{profile.tagline}</p>
+              )}
+            </div>
+          </section>
+        )
+      }
+
+      <!-- Skills -->
+      {
+        Object.keys(skillGroups).length > 0 && (
+          <section class="space-y-1.5">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
+              Skills
+            </h2>
+            <ul class="space-y-1 text-slate-700">
+              {Object.entries(skillGroups).map(([cat, items]) => (
+                <li>
+                  <strong class="text-slate-900">{cat}:</strong>{' '}
+                  {items
+                    .map((s) => (s.level ? `${s.name} (${s.level})` : s.name))
+                    .join(', ')}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      }
+
+      <!-- Employment History -->
+      {
+        experience.length > 0 && (
+          <section class="space-y-3">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
+              Employment History
+            </h2>
+            <div class="space-y-4">
+              {experience.map((exp) => (
+                <div class="break-inside-avoid space-y-1.5">
+                  <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 class="font-bold text-slate-950 text-[13.5px]">
+                      {exp.position} <span class="font-normal text-slate-400">|</span>{' '}
+                      <span class="italic font-semibold text-slate-800">{exp.company}</span>
+                    </h3>
+                    <span class="text-xs font-mono text-slate-500">{exp.period}</span>
+                  </div>
+
+                  {exp.details.length > 0 && exp.checklist.length === 0 && (
+                    <div class="space-y-1 text-slate-700">
+                      {exp.details.map((d) => (
+                        <p>{d}</p>
+                      ))}
+                    </div>
+                  )}
+
+                  {exp.checklist.length > 0 && (
+                    <ul class="list-disc pl-5 space-y-0.5 text-slate-700">
+                      {exp.checklist.map((item) => (
+                        <li>{item}</li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {exp.tags.length > 0 && (
+                    <p class="text-xs text-slate-600">
+                      <strong class="text-slate-800">Technologies:</strong> {exp.tags.join(', ')}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )
+      }
+
+      <!-- Selected Projects -->
+      {
+        displayProjects.length > 0 && (
+          <section class="space-y-2.5">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
+              Selected Projects
+            </h2>
+            <ul class="list-disc pl-5 space-y-2 text-slate-700">
+              {displayProjects.map((p) => (
+                <li class="break-inside-avoid">
+                  <strong class="text-slate-950">{p.title}:</strong>{' '}
+                  {p.subtitle || p.description.split(/\n/)[0]}
+                  {p.tags.length > 0 && (
+                    <span class="italic text-slate-600">
+                      {' '}
+                      (Technologies: {p.tags.join(', ')})
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      }
+
+      <!-- Education -->
+      {
+        (universities.length > 0 || courses.length > 0) && (
+          <section class="space-y-2">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
+              Education
+            </h2>
+            <ul class="list-disc pl-5 space-y-1 text-slate-700">
+              {universities.map((u) => (
+                <li class="break-inside-avoid">
+                  <strong class="text-slate-950">{u.title}</strong> |{' '}
+                  <span class="italic">{u.institution}</span> | {u.period}
+                </li>
+              ))}
+              {courses.map((c) => (
+                <li class="break-inside-avoid">
+                  <strong class="text-slate-950">{c.institution}:</strong> {c.title}
+                  {c.credentialId ? ` (Credential ID: ${c.credentialId})` : ''}
+                  {c.period ? ` · ${c.period}` : ''}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      }
+    </article>
+  </main>
+</Layout>

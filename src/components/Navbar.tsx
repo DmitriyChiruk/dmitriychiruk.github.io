@@ -31,6 +31,19 @@ export default function Navbar({
 
   useEffect(() => {
     setDark(document.documentElement.classList.contains('dark'));
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => {
+      try {
+        if (!localStorage.getItem('portfolio-theme')) {
+          document.documentElement.classList.toggle('dark', e.matches);
+          setDark(e.matches);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
   }, []);
 
   const toggleTheme = () => {
