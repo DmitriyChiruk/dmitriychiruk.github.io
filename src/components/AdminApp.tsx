@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Award,
   Briefcase,
+  Calendar,
   Check,
   ExternalLink,
   Eye,
@@ -1925,7 +1926,12 @@ const MONTHS_SHORT = [
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
 
+const CURRENT_YEAR = new Date().getFullYear();
+const YEAR_OPTIONS = Array.from({ length: 26 }, (_, i) => CURRENT_YEAR + 4 - i);
+
 function formatMonthValue(ym: string): string {
+  if (!ym) return '';
+  if (/^\d{4}$/.test(ym)) return ym;
   const [y, m] = ym.split('-').map(Number);
   if (!y || !m || m < 1 || m > 12) return '';
   return `${MONTHS_SHORT[m - 1]} ${y}`;
@@ -1933,7 +1939,6 @@ function formatMonthValue(ym: string): string {
 
 function parseMonthToken(token: string): string {
   const t = token.trim();
-  // Match "Oct 2025" or "October 2025"
   const mMatch = /^([A-Za-z]{3,9})\s+(\d{4})$/.exec(t);
   if (mMatch) {
     const idx = MONTHS_SHORT.findIndex(
@@ -1943,10 +1948,9 @@ function parseMonthToken(token: string): string {
       return `${mMatch[2]}-${String(idx + 1).padStart(2, '0')}`;
     }
   }
-  // Match "2023"
   const yMatch = /^(\d{4})$/.exec(t);
   if (yMatch) {
-    return `${yMatch[1]}-01`;
+    return yMatch[1];
   }
   return '';
 }
@@ -1968,6 +1972,138 @@ function parsePeriodString(period: string): {
     return { start, end: '', isPresent: true };
   }
   return { start, end: parseMonthToken(second), isPresent: false };
+}
+
+function MonthYearDropdown({
+  value,
+  onChange,
+  placeholder,
+  disabled = false,
+}: {
+  value: string;
+  onChange: (val: string) => void;
+  placeholder: string;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const initialYear = value ? Number(value.slice(0, 4)) || CURRENT_YEAR : CURRENT_YEAR;
+  const selectedMonth = value.includes('-') ? Number(value.split('-')[1]) : null;
+  const [viewYear, setViewYear] = useState(initialYear);
+
+  useEffect(() => {
+    if (value) {
+      const y = Number(value.slice(0, 4));
+      if (y) setViewYear(y);
+    }
+  }, [value]);
+
+  const displayLabel = formatMonthValue(value);
+
+  return (
+    <div className="relative flex-1 min-w-[140px]">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+        className={`${inputCls} flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed`}
+      >
+        <span className={displayLabel ? '' : 'text-slate-400'}>
+          {displayLabel || placeholder}
+        </span>
+        <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+      </button>
+
+      {open && !disabled && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute left-0 top-full mt-1.5 z-50 w-64 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 shadow-xl p-3 space-y-3">
+            {/* Year Selector Header */}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setViewYear((y) => y - 1)}
+                className="px-2 py-1 rounded-lg text-xs border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                aria-label="Previous year"
+              >
+                &larr;
+              </button>
+              <select
+                value={viewYear}
+                onChange={(e) => setViewYear(Number(e.target.value))}
+                className="flex-1 px-2 py-1 rounded-lg text-xs font-semibold text-center bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 cursor-pointer"
+              >
+                {YEAR_OPTIONS.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setViewYear((y) => y + 1)}
+                className="px-2 py-1 rounded-lg text-xs border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                aria-label="Next year"
+              >
+                &rarr;
+              </button>
+            </div>
+
+            {/* 4x3 Month Grid */}
+            <div className="grid grid-cols-3 gap-1.5">
+              {MONTHS_SHORT.map((mName, idx) => {
+                const mNum = idx + 1;
+                const isSelected =
+                  selectedMonth === mNum && value.startsWith(String(viewYear));
+                return (
+                  <button
+                    key={mName}
+                    type="button"
+                    onClick={() => {
+                      onChange(`${viewYear}-${String(mNum).padStart(2, '0')}`);
+                      setOpen(false);
+                    }}
+                    className={`py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-50 dark:bg-zinc-950 text-slate-700 dark:text-zinc-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 hover:text-blue-600 dark:hover:text-blue-400'
+                    }`}
+                  >
+                    {mName}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Footer: Year only / Clear */}
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-zinc-800 text-[11px]">
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(String(viewYear));
+                  setOpen(false);
+                }}
+                className="font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+              >
+                Use year only ({viewYear})
+              </button>
+              {value && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange('');
+                    setOpen(false);
+                  }}
+                  className="text-slate-400 hover:text-red-500 cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 function PeriodPicker({
@@ -2028,7 +2164,7 @@ function PeriodPicker({
           onClick={() => setCustomMode((v) => !v)}
           className="text-[10px] font-mono text-slate-400 hover:text-blue-600 cursor-pointer"
         >
-          {customMode ? 'Use calendar' : 'Custom text'}
+          {customMode ? 'Use picker' : 'Custom text'}
         </button>
       </div>
 
@@ -2040,38 +2176,33 @@ function PeriodPicker({
           className={inputCls}
         />
       ) : singleDate ? (
-        <input
-          type="month"
+        <MonthYearDropdown
           value={start}
-          onChange={(e) => {
-            setStart(e.target.value);
-            emit(e.target.value, '', false);
+          placeholder="Select month / year"
+          onChange={(v) => {
+            setStart(v);
+            emit(v, '', false);
           }}
-          className={inputCls}
         />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="month"
+          <MonthYearDropdown
             value={start}
-            onChange={(e) => {
-              setStart(e.target.value);
-              emit(e.target.value, end, isPresent);
+            placeholder="Start (e.g. Oct 2025)"
+            onChange={(v) => {
+              setStart(v);
+              emit(v, end, isPresent);
             }}
-            className={`${inputCls} flex-1 min-w-[130px]`}
-            aria-label="Start month"
           />
           <span className="text-xs text-slate-400">&ndash;</span>
-          <input
-            type="month"
+          <MonthYearDropdown
             value={end}
             disabled={isPresent}
-            onChange={(e) => {
-              setEnd(e.target.value);
-              emit(start, e.target.value, false);
+            placeholder={isPresent ? 'Present' : 'End (e.g. Aug 2026)'}
+            onChange={(v) => {
+              setEnd(v);
+              emit(start, v, false);
             }}
-            className={`${inputCls} flex-1 min-w-[130px] disabled:opacity-40`}
-            aria-label="End month"
           />
           <label className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-2 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 cursor-pointer shrink-0">
             <input
