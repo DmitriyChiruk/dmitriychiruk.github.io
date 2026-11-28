@@ -1,0 +1,74 @@
+---
+import '@/styles/global.css';
+import type { Profile } from '@/lib/types';
+
+interface Props {
+  title: string;
+  description?: string;
+  profile?: Profile;
+  siteUrl?: string;
+  noIndex?: boolean;
+}
+
+const { title, description, profile, siteUrl = '', noIndex = false } = Astro.props;
+const fullName = profile ? `${profile.firstName} ${profile.lastName}`.trim() : 'Dmytro Chyruk';
+const metaDesc =
+  description ||
+  profile?.tagline ||
+  'AI/ML & Computer Vision Engineer — Portfolio, Projects, Experience, and Credentials.';
+const ogImage = profile?.photoUrl
+  ? profile.photoUrl.startsWith('http')
+    ? profile.photoUrl
+    : `${siteUrl}${profile.photoUrl}`
+  : '';
+---
+
+<!doctype html>
+<html lang="en" class="scroll-smooth">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <meta name="description" content={metaDesc} />
+    {noIndex && <meta name="robots" content="noindex, nofollow" />}
+
+    <!-- Open Graph / Telegram / LinkedIn preview -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={metaDesc} />
+    {siteUrl && <meta property="og:url" content={siteUrl} />}
+    {ogImage && <meta property="og:image" content={ogImage} />}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={metaDesc} />
+    {ogImage && <meta name="twitter:image" content={ogImage} />}
+    <meta name="author" content={fullName} />
+
+    <link rel="icon" type="image/svg+xml" href="/img/logoBold.svg" />
+
+    <!-- Fonts: Inter + JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- No-flash theme initialization (light by default unless user chose dark) -->
+    <script is:inline>
+      (function () {
+        try {
+          const saved = localStorage.getItem('portfolio-theme');
+          if (saved === 'dark') {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="min-h-screen flex flex-col">
+    <slot />
+  </body>
+</html>

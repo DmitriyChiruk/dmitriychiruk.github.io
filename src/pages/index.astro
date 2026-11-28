@@ -1,0 +1,81 @@
+---
+import Layout from '@/layouts/Layout.astro';
+import Navbar from '@/components/Navbar';
+import Hero from '@/components/Hero.astro';
+import ProjectsSection from '@/components/ProjectsSection';
+import ExperienceSection from '@/components/ExperienceSection';
+import ContactSection from '@/components/ContactSection';
+import Footer from '@/components/Footer.astro';
+import { getPortfolioData } from '@/lib/db';
+
+const env = Astro.locals.runtime?.env;
+const data = await getPortfolioData(env?.DB);
+const fullName = `${data.profile.firstName} ${data.profile.lastName}`.trim();
+const pageTitle = `${fullName} — ${data.profile.title}`;
+const siteUrl = env?.PUBLIC_SITE_URL || Astro.url.origin;
+const turnstileSiteKey = env?.PUBLIC_TURNSTILE_SITE_KEY || '';
+const credentialsCount = data.education.length + data.credentials.length;
+---
+
+<Layout title={pageTitle} profile={data.profile} siteUrl={siteUrl}>
+  <Navbar
+    client:load
+    fullName={fullName}
+    roleTitle={data.profile.title}
+    cvUrl={data.profile.cvUrl}
+    cvFilename={data.profile.cvFilename}
+    currentPath="/"
+  />
+
+  <main class="flex-1">
+    <Hero profile={data.profile} />
+
+    <!-- Featured Projects only (swipeable carousel on mobile, 2-col grid on desktop) -->
+    <ProjectsSection
+      client:load
+      projects={data.projects}
+      mode="featured"
+      totalCount={data.projects.length}
+    />
+
+    <ExperienceSection client:load experience={data.experience} skills={data.skills} />
+
+    <!-- Compact Credentials Callout linking to /credentials -->
+    {
+      credentialsCount > 0 && (
+        <section id="credentials-teaser" class="border-t border-slate-200/80 dark:border-zinc-800/80 scroll-mt-20">
+          <div class="max-w-6xl mx-auto px-4 sm:px-6 py-10">
+            <a
+              href="/credentials"
+              class="group flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl bg-white dark:bg-zinc-900/90 border border-slate-200/90 dark:border-zinc-800 p-6 hover:border-blue-500/40 hover:shadow-md transition-all"
+            >
+              <div>
+                <p class="text-xs font-mono uppercase tracking-widest text-blue-600 dark:text-blue-400 mb-1">
+                  Background &amp; Verification
+                </p>
+                <h2 class="text-lg sm:text-xl font-bold text-slate-900 dark:text-zinc-50">
+                  Education, Diplomas &amp; Certificates
+                </h2>
+                <p class="text-sm text-slate-500 dark:text-zinc-400 mt-0.5">
+                  University degrees, specialized ML courses, and verified document scans.
+                </p>
+              </div>
+              <span class="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 dark:text-blue-400 shrink-0 group-hover:translate-x-1 transition-transform">
+                Open Credentials &rarr;
+              </span>
+            </a>
+          </div>
+        </section>
+      )
+    }
+
+    <ContactSection
+      client:visible
+      socialLinks={data.profile.socialLinks}
+      email={data.profile.email}
+      turnstileSiteKey={turnstileSiteKey}
+    />
+  </main>
+
+  <Footer profile={data.profile} />
+</Layout>

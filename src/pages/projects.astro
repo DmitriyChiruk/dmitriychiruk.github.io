@@ -1,0 +1,37 @@
+---
+import Layout from '@/layouts/Layout.astro';
+import Navbar from '@/components/Navbar';
+import ProjectsSection from '@/components/ProjectsSection';
+import Footer from '@/components/Footer.astro';
+import BackButton from '@/components/BackButton.astro';
+import { getPortfolioData } from '@/lib/db';
+
+const env = Astro.locals.runtime?.env;
+const data = await getPortfolioData(env?.DB);
+const fullName = `${data.profile.firstName} ${data.profile.lastName}`.trim();
+const pageTitle = `Projects — ${fullName}`;
+const siteUrl = env?.PUBLIC_SITE_URL || Astro.url.origin;
+---
+
+<Layout
+  title={pageTitle}
+  description={`AI/ML, Computer Vision, and Software Engineering projects by ${fullName}.`}
+  profile={data.profile}
+  siteUrl={`${siteUrl}/projects`}
+>
+  <Navbar
+    client:load
+    fullName={fullName}
+    roleTitle={data.profile.title}
+    cvUrl={data.profile.cvUrl}
+    cvFilename={data.profile.cvFilename}
+    currentPath="/projects"
+  />
+
+  <main class="flex-1">
+    <BackButton fallbackHref="/#projects" label="Back" />
+    <ProjectsSection client:load projects={data.projects} mode="catalog" />
+  </main>
+
+  <Footer profile={data.profile} />
+</Layout>

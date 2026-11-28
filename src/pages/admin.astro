@@ -1,0 +1,12 @@
+---
+import Layout from '@/layouts/Layout.astro';
+import AdminApp from '@/components/AdminApp';
+import { isAdminAuthenticated } from '@/lib/auth';
+
+const env = Astro.locals.runtime?.env;
+const auth = await isAdminAuthenticated(Astro.request, env);
+---
+
+<Layout title="Portfolio Admin" noIndex={true}>
+  <AdminApp client:load initialAuthenticated={auth.ok} authVia={auth.via} authUser={auth.user} />
+</Layout>

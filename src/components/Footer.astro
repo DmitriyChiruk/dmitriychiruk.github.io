@@ -1,0 +1,44 @@
+---
+import type { Profile } from '@/lib/types';
+
+interface Props {
+  profile: Profile;
+}
+
+const { profile } = Astro.props;
+const fullName = `${profile.firstName} ${profile.lastName}`.trim();
+const year = new Date().getFullYear();
+---
+
+<footer class="border-t border-slate-200/80 dark:border-zinc-800/80 py-8">
+  <div
+    class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-zinc-500"
+  >
+    <p>&copy; {year} {fullName}. All rights reserved.</p>
+    <div class="flex flex-wrap items-center justify-center gap-4">
+      <a href="/" class="hover:text-slate-900 dark:hover:text-zinc-200 transition-colors">Home</a>
+      <a href="/projects" class="hover:text-slate-900 dark:hover:text-zinc-200 transition-colors">
+        Projects
+      </a>
+      <a
+        href="/credentials"
+        class="hover:text-slate-900 dark:hover:text-zinc-200 transition-colors"
+      >
+        Credentials
+      </a>
+      <span class="text-slate-300 dark:text-zinc-700">|</span>
+      {
+        profile.socialLinks.slice(0, 4).map((s) => (
+          <a
+            href={s.href}
+            target={s.href.startsWith('http') ? '_blank' : undefined}
+            rel={s.href.startsWith('http') ? 'noopener noreferrer' : undefined}
+            class="hover:text-slate-900 dark:hover:text-zinc-200 transition-colors"
+          >
+            {s.label}
+          </a>
+        ))
+      }
+    </div>
+  </div>
+</footer>

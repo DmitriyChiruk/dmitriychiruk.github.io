@@ -1,0 +1,1902 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Award,
+  Briefcase,
+  Check,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FolderKanban,
+  GraduationCap,
+  GripVertical,
+  Inbox,
+  LogOut,
+  Plus,
+  RefreshCw,
+  Save,
+  Trash2,
+  Upload,
+  User,
+  Wrench,
+} from 'lucide-react';
+import type {
+  ContactMessage,
+  CredentialItem,
+  EducationItem,
+  ExperienceItem,
+  PortfolioData,
+  Profile,
+  Project,
+  ProjectMediaItem,
+  SkillItem,
+  SocialLink,
+} from '@/lib/types';
+
+interface Props {
+  initialAuthenticated: boolean;
+  authVia: string;
+  authUser?: string;
+}
+
+type TabKey = 'projects' | 'experience' | 'skills' | 'credentials' | 'profile' | 'messages';
+
+async function uploadToR2(file: File, folder: string): Promise<{ url: string; contentType: string }> {
+  const fd = new FormData();
+  fd.append('file', file);
+  fd.append('folder', folder);
+  const res = await fetch('/api/admin/upload', { method: 'POST', body: fd });
+  const data = (await res.json()) as { url?: string; contentType?: string; error?: string };
+  if (!res.ok || !data.url) {
+    throw new Error(data.error || 'Upload failed');
+  }
+  return { url: data.url, contentType: data.contentType || file.type };
+}
+
+function useDragReorder<T extends { id: number }>(
+  items: T[],
+  table: 'projects' | 'experience' | 'education' | 'credentials',
+  onReload: () => Promise<void>,
+  notify: (text: string, type?: 'ok' | 'err') => void
+) {
+  const [list, setList] = useState<T[]>(items);
+  const [dragId, setDragId] = useState<number | null>(null);
+  const [overId, setOverId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setList(items);
+  }, [items]);
+
+  const persistOrder = async (next: T[]) => {
+    setList(next);
+    try {
+      const res = await fetch('/api/admin/reorder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ table, ids: next.map((i) => i.id) }),
+      });
+      if (!res.ok) throw new Error();
+      notify('Order saved');
+      await onReload();
+    } catch {
+      notify('Failed to save order', 'err');
+      setList(items);
+    }
+  };
+
+  const handleDropOn = async (targetId: number) => {
+    if (dragId === null || dragId === targetId) {
+      setDragId(null);
+      setOverId(null);
+      return;
+    }
+    const fromIdx = list.findIndex((i) => i.id === dragId);
+    const toIdx = list.findIndex((i) => i.id === targetId);
+    setDragId(null);
+    setOverId(null);
+    if (fromIdx === -1 || toIdx === -1) return;
+
+    const next = [...list];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    await persistOrder(next);
+  };
+
+  const moveBy = async (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= list.length) return;
+    const next = [...list];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    await persistOrder(next);
+  };
+
+  const getDragProps = (id: number) => ({
+    draggable: true,
+    onDragStart: () => setDragId(id),
+    onDragOver: (e: React.DragEvent) => {
+      e.preventDefault();
+      if (overId !== id) setOverId(id);
+    },
+    onDragLeave: () => {
+      if (overId === id) setOverId(null);
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      handleDropOn(id);
+    },
+    onDragEnd: () => {
+      setDragId(null);
+      setOverId(null);
+    },
+  });
+
+  return { list, dragId, overId, getDragProps, moveBy };
+}
+
+export default function AdminApp({ initialAuthenticated, authVia, authUser }: Props) {
+  const [authed, setAuthed] = useState(initialAuthenticated);
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [tab, setTab] = useState<TabKey>('projects');
+  const [loading, setLoading] = useState(false);
+  const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const [data, setData] = useState<(PortfolioData & { messages: ContactMessage[] }) | null>(null);
+
+  const notify = useCallback((text: string, type: 'ok' | 'err' = 'ok') => {
+    setToast({ text, type });
+    setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/admin/data');
+      if (res.status === 401) {
+        setAuthed(false);
+        return;
+      }
+      const json = (await res.json()) as PortfolioData & { messages: ContactMessage[] };
+      setData(json);
+    } catch {
+      notify('Failed to load admin data', 'err');
+    } finally {
+      setLoading(false);
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    if (authed) loadData();
+  }, [authed, loadData]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    const res = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    const json = (await res.json()) as { ok?: boolean; error?: string };
+    if (!res.ok) {
+      setLoginError(json.error || 'Login failed');
+      return;
+    }
+    setAuthed(true);
+    setPassword('');
+  };
+
+  const handleLogout = async () => {
+    await fetch('/api/admin/logout', { method: 'POST' });
+    setAuthed(false);
+    setData(null);
+  };
+
+  if (!authed) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-slate-50 dark:bg-zinc-950">
+        <form
+          onSubmit={handleLogin}
+          className="w-full max-w-sm rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 shadow-sm space-y-4"
+        >
+          <div>
+            <p className="text-xs font-mono uppercase tracking-wider text-blue-600 dark:text-blue-400">
+              Portfolio v2
+            </p>
+            <h1 className="text-xl font-bold text-slate-900 dark:text-zinc-100 mt-1">
+              Admin Sign In
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+              In production, protect /admin with Cloudflare Access. Locally, use ADMIN_PASSWORD.
+            </p>
+          </div>
+
+          <input
+            type="password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Admin password"
+            className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100"
+          />
+
+          {loginError && <p className="text-xs text-red-500">{loginError}</p>}
+
+          <button
+            type="submit"
+            className="w-full py-2.5 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+          >
+            Sign In
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const tabs: { key: TabKey; label: string; icon: typeof FolderKanban; count?: number }[] = [
+    { key: 'projects', label: 'Projects', icon: FolderKanban, count: data?.projects.length },
+    { key: 'experience', label: 'Experience', icon: Briefcase, count: data?.experience.length },
+    { key: 'skills', label: 'Skills', icon: Wrench, count: data?.skills.length },
+    {
+      key: 'credentials',
+      label: 'Education & Certs',
+      icon: Award,
+      count: (data?.education.length || 0) + (data?.credentials.length || 0),
+    },
+    { key: 'profile', label: 'Profile & CV', icon: User },
+    { key: 'messages', label: 'Messages', icon: Inbox, count: data?.messages.length },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-zinc-950 text-slate-900 dark:text-zinc-100">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="font-bold text-sm tracking-tight">Portfolio Admin</span>
+            <span className="hidden sm:inline text-[11px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+              {authVia}
+              {authUser ? ` · ${authUser}` : ''}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={loadData}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+            <a
+              href="/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800"
+            >
+              View Site <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+            {authVia === 'cookie' && (
+              <button
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Toast */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50">
+          <div
+            className={`px-4 py-2.5 rounded-xl text-xs font-medium shadow-lg border ${
+              toast.type === 'ok'
+                ? 'bg-emerald-600 text-white border-emerald-500'
+                : 'bg-red-600 text-white border-red-500'
+            }`}
+          >
+            {toast.text}
+          </div>
+        </div>
+      )}
+
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
+        {/* Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-3 mb-6 border-b border-slate-200 dark:border-zinc-800">
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.key}
+                onClick={() => setTab(t.key)}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  tab === t.key
+                    ? 'bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900'
+                    : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-200/60 dark:hover:bg-zinc-800'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {t.label}
+                {typeof t.count === 'number' && (
+                  <span className="font-mono text-[10px] opacity-70">{t.count}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {!data ? (
+          <div className="py-16 text-center text-sm text-slate-500">Loading workspace...</div>
+        ) : (
+          <>
+            {tab === 'projects' && (
+              <ProjectsManager projects={data.projects} onReload={loadData} notify={notify} />
+            )}
+            {tab === 'experience' && (
+              <ExperienceManager experience={data.experience} onReload={loadData} notify={notify} />
+            )}
+            {tab === 'skills' && (
+              <SkillsManager skills={data.skills} onReload={loadData} notify={notify} />
+            )}
+            {tab === 'credentials' && (
+              <CredentialsManager
+                education={data.education}
+                credentials={data.credentials}
+                onReload={loadData}
+                notify={notify}
+              />
+            )}
+            {tab === 'profile' && (
+              <ProfileManager profile={data.profile} onReload={loadData} notify={notify} />
+            )}
+            {tab === 'messages' && <MessagesViewer messages={data.messages} />}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== PROJECTS MANAGER ==================== */
+function ProjectsManager({
+  projects,
+  onReload,
+  notify,
+}: {
+  projects: Project[];
+  onReload: () => Promise<void>;
+  notify: (text: string, type?: 'ok' | 'err') => void;
+}) {
+  const emptyForm = (): Partial<Project> => ({
+    title: '',
+    slug: '',
+    subtitle: '',
+    description: '',
+    tags: [],
+    previewUrl: '',
+    previewType: 'image',
+    media: [],
+    repoUrl: '',
+    demoUrl: '',
+    featured: true,
+    visible: true,
+    sortOrder: projects.length + 1,
+  });
+
+  const [editing, setEditing] = useState<Partial<Project> | null>(null);
+  const [tagsText, setTagsText] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [ytUrl, setYtUrl] = useState('');
+  const { list, dragId, overId, getDragProps, moveBy } = useDragReorder(
+    projects,
+    'projects',
+    onReload,
+    notify
+  );
+
+  const startEdit = (p: Project | null) => {
+    const target = p ? { ...p } : emptyForm();
+    setEditing(target);
+    setTagsText((target.tags || []).join(', '));
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    const payload = {
+      ...editing,
+      tags: tagsText
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean),
+    };
+    const res = await fetch('/api/admin/projects', {
+      method: editing.id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = (await res.json()) as { error?: string };
+      notify(err.error || 'Failed to save project', 'err');
+      return;
+    }
+    notify('Project saved');
+    setEditing(null);
+    await onReload();
+  };
+
+  const handleDelete = async (id: number) => {
+    if (!confirm('Delete this project?')) return;
+    const res = await fetch(`/api/admin/projects?id=${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      notify('Project deleted');
+      await onReload();
+    }
+  };
+
+  const handlePreviewUpload = async (file: File) => {
+    setUploading(true);
+    try {
+      const { url, contentType } = await uploadToR2(file, 'projects');
+      setEditing((prev) =>
+        prev
+          ? {
+              ...prev,
+              previewUrl: url,
+              previewType: contentType.startsWith('video/') ? 'video' : 'image',
+            }
+          : prev
+      );
+      notify('Preview uploaded to R2');
+    } catch (e) {
+      notify((e as Error).message, 'err');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleGalleryUpload = async (file: File) => {
+    setUploading(true);
+    try {
+      const { url, contentType } = await uploadToR2(file, 'projects');
+      const item: ProjectMediaItem = {
+        type: contentType.startsWith('video/') ? 'video' : 'image',
+        url,
+        caption: file.name.replace(/\.[^.]+$/, ''),
+      };
+      setEditing((prev) => (prev ? { ...prev, media: [...(prev.media || []), item] } : prev));
+      notify('Media added to gallery');
+    } catch (e) {
+      notify((e as Error).message, 'err');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-bold">Projects ({projects.length})</h2>
+        <button
+          onClick={() => startEdit(null)}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" /> Add Project
+        </button>
+      </div>
+
+      {editing && (
+        <form
+          onSubmit={handleSave}
+          className="rounded-2xl bg-white dark:bg-zinc-900 border border-blue-500/40 p-6 space-y-4 shadow-sm"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="font-semibold text-sm">
+              {editing.id ? `Edit: ${editing.title}` : 'New Project'}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setEditing(null)}
+              className="text-xs text-slate-500 hover:underline cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Title *">
+              <input
+                required
+                value={editing.title || ''}
+                onChange={(e) => setEditing({ ...editing, title: e.target.value })}
+                className={inputCls}
+                placeholder="Real-Time Pose Estimation"
+              />
+            </Field>
+            <Field label="URL Slug (auto if empty)">
+              <input
+                value={editing.slug || ''}
+                onChange={(e) => setEditing({ ...editing, slug: e.target.value })}
+                className={inputCls}
+                placeholder="pose-estimation"
+              />
+            </Field>
+          </div>
+
+          <Field label="Short Subtitle (shown on card)">
+            <input
+              value={editing.subtitle || ''}
+              onChange={(e) => setEditing({ ...editing, subtitle: e.target.value })}
+              className={inputCls}
+              placeholder="30+ FPS 2D/3D human pose estimation pipeline with PyTorch & TensorRT."
+            />
+          </Field>
+
+          <Field label="Full Description (blank line = new paragraph)">
+            <textarea
+              rows={5}
+              value={editing.description || ''}
+              onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+              className={inputCls}
+            />
+          </Field>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <Field label="Tech Tags (comma-separated)">
+              <input
+                value={tagsText}
+                onChange={(e) => setTagsText(e.target.value)}
+                className={inputCls}
+                placeholder="PyTorch, OpenCV, ONNX, FastAPI"
+              />
+            </Field>
+            <Field label="Repository URL (optional)">
+              <input
+                value={editing.repoUrl || ''}
+                onChange={(e) => setEditing({ ...editing, repoUrl: e.target.value })}
+                className={inputCls}
+                placeholder="https://github.com/..."
+              />
+            </Field>
+            <Field label="Live Demo URL (optional)">
+              <input
+                value={editing.demoUrl || ''}
+                onChange={(e) => setEditing({ ...editing, demoUrl: e.target.value })}
+                className={inputCls}
+                placeholder="https://..."
+              />
+            </Field>
+          </div>
+
+          {/* Preview Upload */}
+          <div className="rounded-xl border border-slate-200 dark:border-zinc-800 p-4 space-y-3 bg-slate-50/50 dark:bg-zinc-950/50">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold">Card Preview (Image or MP4/WebM Video)</span>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 cursor-pointer hover:opacity-90">
+                <Upload className="w-3.5 h-3.5" />
+                {uploading ? 'Uploading...' : 'Upload to R2'}
+                <input
+                  type="file"
+                  accept="image/*,video/mp4,video/webm"
+                  className="hidden"
+                  onChange={(e) => e.target.files?.[0] && handlePreviewUpload(e.target.files[0])}
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-3">
+                <input
+                  value={editing.previewUrl || ''}
+                  onChange={(e) => setEditing({ ...editing, previewUrl: e.target.value })}
+                  className={inputCls}
+                  placeholder="/api/media/projects/... or external URL"
+                />
+              </div>
+              <select
+                value={editing.previewType || 'image'}
+                onChange={(e) =>
+                  setEditing({
+                    ...editing,
+                    previewType: e.target.value === 'video' ? 'video' : 'image',
+                  })
+                }
+                className={inputCls}
+              >
+                <option value="image">Image</option>
+                <option value="video">Video (MP4/WebM)</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Gallery Manager */}
+          <div className="rounded-xl border border-slate-200 dark:border-zinc-800 p-4 space-y-3 bg-slate-50/50 dark:bg-zinc-950/50">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold">
+                Gallery Media ({(editing.media || []).length} items)
+              </span>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-300 dark:border-zinc-700 cursor-pointer hover:bg-slate-100 dark:hover:bg-zinc-800">
+                <Upload className="w-3.5 h-3.5" /> Add Image / Video
+                <input
+                  type="file"
+                  accept="image/*,video/mp4,video/webm"
+                  className="hidden"
+                  onChange={(e) => e.target.files?.[0] && handleGalleryUpload(e.target.files[0])}
+                />
+              </label>
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                value={ytUrl}
+                onChange={(e) => setYtUrl(e.target.value)}
+                className={inputCls}
+                placeholder="Or paste YouTube URL (https://youtu.be/...)"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!ytUrl.trim()) return;
+                  setEditing({
+                    ...editing,
+                    media: [
+                      ...(editing.media || []),
+                      { type: 'youtube', url: ytUrl.trim(), caption: 'Video Demo' },
+                    ],
+                  });
+                  setYtUrl('');
+                }}
+                className="px-3 py-2 rounded-xl text-xs font-medium bg-slate-200 dark:bg-zinc-800 hover:opacity-90 shrink-0 cursor-pointer"
+              >
+                + YouTube
+              </button>
+            </div>
+
+            {(editing.media || []).length > 0 && (
+              <div className="space-y-2">
+                {(editing.media || []).map((m, i) => (
+                  <div
+                    key={`${m.url}-${i}`}
+                    className="flex items-center gap-2 text-xs bg-white dark:bg-zinc-900 p-2 rounded-lg border border-slate-200 dark:border-zinc-800"
+                  >
+                    <span className="font-mono uppercase text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800">
+                      {m.type}
+                    </span>
+                    <span className="truncate flex-1 font-mono text-slate-500">{m.url}</span>
+                    <input
+                      value={m.caption || ''}
+                      onChange={(e) => {
+                        const next = [...(editing.media || [])];
+                        next[i] = { ...next[i], caption: e.target.value };
+                        setEditing({ ...editing, media: next });
+                      }}
+                      placeholder="Caption"
+                      className="w-36 px-2 py-1 rounded border border-slate-200 dark:border-zinc-800 bg-transparent text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditing({
+                          ...editing,
+                          media: (editing.media || []).filter((_, idx) => idx !== i),
+                        })
+                      }
+                      className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 pt-2">
+            <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editing.visible !== false}
+                onChange={(e) => setEditing({ ...editing, visible: e.target.checked })}
+              />
+              Visible on site
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(editing.featured)}
+                onChange={(e) => setEditing({ ...editing, featured: e.target.checked })}
+              />
+              Featured
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs font-medium">
+              Sort order:
+              <input
+                type="number"
+                value={editing.sortOrder ?? 0}
+                onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })}
+                className="w-16 px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-transparent"
+              />
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+          >
+            <Save className="w-4 h-4" /> Save Project
+          </button>
+        </form>
+      )}
+
+      <div className="space-y-2.5">
+        <p className="text-[11px] font-mono text-slate-400">
+          Drag rows by the handle (or use arrows) to change display order.
+        </p>
+        {list.map((p, idx) => (
+          <div
+            key={p.id}
+            {...getDragProps(p.id)}
+            className={`flex items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-zinc-900 border transition-all cursor-grab active:cursor-grabbing ${
+              dragId === p.id
+                ? 'opacity-40 border-blue-500'
+                : overId === p.id
+                  ? 'border-blue-500 ring-2 ring-blue-500/20'
+                  : 'border-slate-200 dark:border-zinc-800'
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-mono text-slate-400">#{idx + 1}</span>
+                  <h3 className="font-semibold text-sm truncate">{p.title}</h3>
+                  {p.featured && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-700 dark:text-blue-300">
+                      Featured
+                    </span>
+                  )}
+                  {!p.visible && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                      Hidden
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 truncate mt-0.5">{p.subtitle || p.slug}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={() => moveBy(idx, -1)}
+                disabled={idx === 0}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                title="Move up"
+                aria-label="Move up"
+              >
+                <ArrowUp className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => moveBy(idx, 1)}
+                disabled={idx === list.length - 1}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                title="Move down"
+                aria-label="Move down"
+              >
+                <ArrowDown className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => startEdit(p)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                Edit
+              </button>
+              <button
+                onClick={() => handleDelete(p.id)}
+                className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                aria-label="Delete project"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== EXPERIENCE MANAGER ==================== */
+function ExperienceManager({
+  experience,
+  onReload,
+  notify,
+}: {
+  experience: ExperienceItem[];
+  onReload: () => Promise<void>;
+  notify: (text: string, type?: 'ok' | 'err') => void;
+}) {
+  const [editing, setEditing] = useState<Partial<ExperienceItem> | null>(null);
+  const [detailsText, setDetailsText] = useState('');
+  const [checklistText, setChecklistText] = useState('');
+  const [tagsText, setTagsText] = useState('');
+  const { list, dragId, overId, getDragProps, moveBy } = useDragReorder(
+    experience,
+    'experience',
+    onReload,
+    notify
+  );
+
+  const startEdit = (item: ExperienceItem | null) => {
+    const target = item
+      ? { ...item }
+      : {
+          period: '',
+          position: '',
+          company: '',
+          companyUrl: '',
+          details: [],
+          checklistTitle: '',
+          checklist: [],
+          tags: [],
+          visible: true,
+          sortOrder: experience.length + 1,
+        };
+    setEditing(target);
+    setDetailsText((target.details || []).join('\n\n'));
+    setChecklistText((target.checklist || []).join('\n'));
+    setTagsText((target.tags || []).join(', '));
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    const payload = {
+      ...editing,
+      details: detailsText
+        .split(/\n\s*\n/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+      checklist: checklistText
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      tags: tagsText
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    };
+    const res = await fetch('/api/admin/experience', {
+      method: editing.id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      notify('Failed to save experience', 'err');
+      return;
+    }
+    notify('Experience saved');
+    setEditing(null);
+    await onReload();
+  };
+
+  const handleDelete = async (id: number) => {
+    if (!confirm('Delete this experience entry?')) return;
+    await fetch(`/api/admin/experience?id=${id}`, { method: 'DELETE' });
+    notify('Experience deleted');
+    await onReload();
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-bold">Work Experience ({experience.length})</h2>
+        <button
+          onClick={() => startEdit(null)}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" /> Add Role
+        </button>
+      </div>
+
+      {editing && (
+        <form
+          onSubmit={handleSave}
+          className="rounded-2xl bg-white dark:bg-zinc-900 border border-blue-500/40 p-6 space-y-4"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <Field label="Position *">
+              <input
+                required
+                value={editing.position || ''}
+                onChange={(e) => setEditing({ ...editing, position: e.target.value })}
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Company *">
+              <input
+                required
+                value={editing.company || ''}
+                onChange={(e) => setEditing({ ...editing, company: e.target.value })}
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Period *">
+              <input
+                required
+                value={editing.period || ''}
+                onChange={(e) => setEditing({ ...editing, period: e.target.value })}
+                className={inputCls}
+                placeholder="Oct 2024 – Present"
+              />
+            </Field>
+          </div>
+
+          <Field label="Summary / Details">
+            <textarea
+              rows={4}
+              value={detailsText}
+              onChange={(e) => setDetailsText(e.target.value)}
+              className={inputCls}
+            />
+          </Field>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Checklist Title (optional)">
+              <input
+                value={editing.checklistTitle || ''}
+                onChange={(e) => setEditing({ ...editing, checklistTitle: e.target.value })}
+                className={inputCls}
+                placeholder="Key Contributions"
+              />
+            </Field>
+            <Field label="Tech Tags (comma-separated)">
+              <input
+                value={tagsText}
+                onChange={(e) => setTagsText(e.target.value)}
+                className={inputCls}
+              />
+            </Field>
+          </div>
+
+          <Field label="Bullet Points (one per line)">
+            <textarea
+              rows={4}
+              value={checklistText}
+              onChange={(e) => setChecklistText(e.target.value)}
+              className={inputCls}
+            />
+          </Field>
+
+          <div className="flex items-center gap-4">
+            <label className="inline-flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={editing.visible !== false}
+                onChange={(e) => setEditing({ ...editing, visible: e.target.checked })}
+              />
+              Visible
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs">
+              Order:
+              <input
+                type="number"
+                value={editing.sortOrder ?? 0}
+                onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })}
+                className="w-16 px-2 py-1 rounded border border-slate-200 dark:border-zinc-800 bg-transparent"
+              />
+            </label>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" /> Save
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing(null)}
+              className="px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-zinc-800 cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="space-y-2.5">
+        <p className="text-[11px] font-mono text-slate-400">
+          Drag roles to reorder (top item is expanded by default on the public site).
+        </p>
+        {list.map((exp, idx) => (
+          <div
+            key={exp.id}
+            {...getDragProps(exp.id)}
+            className={`flex items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-zinc-900 border transition-all cursor-grab active:cursor-grabbing ${
+              dragId === exp.id
+                ? 'opacity-40 border-blue-500'
+                : overId === exp.id
+                  ? 'border-blue-500 ring-2 ring-blue-500/20'
+                  : 'border-slate-200 dark:border-zinc-800'
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-semibold text-sm truncate">
+                  {exp.position} <span className="text-slate-400 font-normal">at</span> {exp.company}
+                </p>
+                <p className="text-xs font-mono text-slate-500 mt-0.5">{exp.period}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={() => moveBy(idx, -1)}
+                disabled={idx === 0}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 disabled:opacity-30 cursor-pointer"
+                aria-label="Move up"
+              >
+                <ArrowUp className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => moveBy(idx, 1)}
+                disabled={idx === list.length - 1}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 disabled:opacity-30 cursor-pointer"
+                aria-label="Move down"
+              >
+                <ArrowDown className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => startEdit(exp)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-zinc-800 cursor-pointer"
+              >
+                Edit
+              </button>
+              <button
+                onClick={() => handleDelete(exp.id)}
+                className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== SKILLS MANAGER ==================== */
+function SkillsManager({
+  skills,
+  onReload,
+  notify,
+}: {
+  skills: SkillItem[];
+  onReload: () => Promise<void>;
+  notify: (text: string, type?: 'ok' | 'err') => void;
+}) {
+  const [category, setCategory] = useState('CV & Deep Learning');
+  const [name, setName] = useState('');
+  const [level, setLevel] = useState('');
+
+  const addSkill = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    const res = await fetch('/api/admin/skills', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category, name, level, sortOrder: skills.length + 1 }),
+    });
+    if (res.ok) {
+      setName('');
+      setLevel('');
+      notify('Skill added');
+      await onReload();
+    }
+  };
+
+  const deleteSkill = async (id: number) => {
+    await fetch(`/api/admin/skills?id=${id}`, { method: 'DELETE' });
+    notify('Skill removed');
+    await onReload();
+  };
+
+  return (
+    <div className="space-y-6">
+      <form
+        onSubmit={addSkill}
+        className="rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
+      >
+        <Field label="Category">
+          <input
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            list="skill-cats"
+            className={inputCls}
+          />
+          <datalist id="skill-cats">
+            <option value="CV & Deep Learning" />
+            <option value="LLM & Agents" />
+            <option value="Engineering & Cloud" />
+            <option value="Languages" />
+          </datalist>
+        </Field>
+        <Field label="Skill Name *">
+          <input
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="TensorRT"
+            className={inputCls}
+          />
+        </Field>
+        <Field label="Level (optional)">
+          <input
+            value={level}
+            onChange={(e) => setLevel(e.target.value)}
+            placeholder="e.g. Fluent"
+            className={inputCls}
+          />
+        </Field>
+        <button
+          type="submit"
+          className="h-10 px-4 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+        >
+          + Add Skill
+        </button>
+      </form>
+
+      <div className="flex flex-wrap gap-2">
+        {skills.map((s) => (
+          <div
+            key={s.id}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs"
+          >
+            <span className="font-mono text-[10px] text-slate-400">{s.category}</span>
+            <span className="font-medium">{s.name}</span>
+            {s.level && <span className="text-slate-400">({s.level})</span>}
+            <button
+              onClick={() => deleteSkill(s.id)}
+              className="text-red-500 hover:text-red-700 cursor-pointer"
+              aria-label={`Remove ${s.name}`}
+            >
+              &times;
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== CREDENTIALS & EDUCATION MANAGER ==================== */
+function CredentialsManager({
+  education,
+  credentials,
+  onReload,
+  notify,
+}: {
+  education: EducationItem[];
+  credentials: CredentialItem[];
+  onReload: () => Promise<void>;
+  notify: (text: string, type?: 'ok' | 'err') => void;
+}) {
+  const [editingCred, setEditingCred] = useState<Partial<CredentialItem> | null>(null);
+  const [editingEdu, setEditingEdu] = useState<Partial<EducationItem> | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const credDrag = useDragReorder(credentials, 'credentials', onReload, notify);
+  const eduDrag = useDragReorder(education, 'education', onReload, notify);
+
+  const saveCred = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCred) return;
+    const res = await fetch('/api/admin/credentials', {
+      method: editingCred.id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(editingCred),
+    });
+    if (res.ok) {
+      notify('Document saved');
+      setEditingCred(null);
+      await onReload();
+    }
+  };
+
+  const toggleCredVisible = async (c: CredentialItem) => {
+    await fetch('/api/admin/credentials', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...c, visible: !c.visible }),
+    });
+    await onReload();
+  };
+
+  const saveEdu = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEdu) return;
+    const res = await fetch('/api/admin/education', {
+      method: editingEdu.id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(editingEdu),
+    });
+    if (res.ok) {
+      notify('Education saved');
+      setEditingEdu(null);
+      await onReload();
+    }
+  };
+
+  return (
+    <div className="space-y-10">
+      {/* Diplomas & Certificates */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold">Diplomas & Certificates ({credentials.length})</h2>
+          <button
+            onClick={() =>
+              setEditingCred({
+                kind: 'diploma',
+                title: '',
+                issuer: '',
+                issuedDate: '',
+                credentialId: '',
+                verifyUrl: '',
+                description: '',
+                imageUrl: '',
+                visible: true,
+                sortOrder: credentials.length + 1,
+              })
+            }
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> Add Diploma / Certificate
+          </button>
+        </div>
+
+        {editingCred && (
+          <form
+            onSubmit={saveCred}
+            className="rounded-2xl bg-white dark:bg-zinc-900 border border-blue-500/40 p-6 space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <Field label="Type">
+                <select
+                  value={editingCred.kind || 'certificate'}
+                  onChange={(e) =>
+                    setEditingCred({
+                      ...editingCred,
+                      kind: e.target.value === 'diploma' ? 'diploma' : 'certificate',
+                    })
+                  }
+                  className={inputCls}
+                >
+                  <option value="diploma">Diploma</option>
+                  <option value="certificate">Certificate</option>
+                </select>
+              </Field>
+              <Field label="Title *">
+                <input
+                  required
+                  value={editingCred.title || ''}
+                  onChange={(e) => setEditingCred({ ...editingCred, title: e.target.value })}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Issuer">
+                <input
+                  value={editingCred.issuer || ''}
+                  onChange={(e) => setEditingCred({ ...editingCred, issuer: e.target.value })}
+                  className={inputCls}
+                />
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <Field label="Issued Date">
+                <input
+                  value={editingCred.issuedDate || ''}
+                  onChange={(e) => setEditingCred({ ...editingCred, issuedDate: e.target.value })}
+                  className={inputCls}
+                  placeholder="2024"
+                />
+              </Field>
+              <Field label="Credential ID">
+                <input
+                  value={editingCred.credentialId || ''}
+                  onChange={(e) => setEditingCred({ ...editingCred, credentialId: e.target.value })}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Verification URL">
+                <input
+                  value={editingCred.verifyUrl || ''}
+                  onChange={(e) => setEditingCred({ ...editingCred, verifyUrl: e.target.value })}
+                  className={inputCls}
+                />
+              </Field>
+            </div>
+
+            <Field label="Description">
+              <input
+                value={editingCred.description || ''}
+                onChange={(e) => setEditingCred({ ...editingCred, description: e.target.value })}
+                className={inputCls}
+              />
+            </Field>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                value={editingCred.imageUrl || ''}
+                onChange={(e) => setEditingCred({ ...editingCred, imageUrl: e.target.value })}
+                placeholder="Image URL or upload to R2"
+                className={`${inputCls} flex-1`}
+              />
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-medium bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                {uploading ? 'Uploading...' : 'Upload Scan'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    setUploading(true);
+                    try {
+                      const { url } = await uploadToR2(f, 'credentials');
+                      setEditingCred((prev) => (prev ? { ...prev, imageUrl: url } : prev));
+                      notify('Scan uploaded to R2');
+                    } catch (err) {
+                      notify((err as Error).message, 'err');
+                    } finally {
+                      setUploading(false);
+                    }
+                  }}
+                />
+              </label>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 cursor-pointer"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingCred(null)}
+                className="px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-zinc-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {credDrag.list.map((c, idx) => (
+            <div
+              key={c.id}
+              {...credDrag.getDragProps(c.id)}
+              className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-zinc-900 border transition-all cursor-grab active:cursor-grabbing ${
+                credDrag.dragId === c.id
+                  ? 'opacity-40 border-blue-500'
+                  : credDrag.overId === c.id
+                    ? 'border-blue-500 ring-2 ring-blue-500/20'
+                    : 'border-slate-200 dark:border-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-[10px] font-mono uppercase text-blue-600 dark:text-blue-400">
+                    {c.kind}
+                  </span>
+                  <p className="text-sm font-semibold truncate">{c.title}</p>
+                  <p className="text-xs text-slate-500 truncate">{c.issuer}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  onClick={() => credDrag.moveBy(idx, -1)}
+                  disabled={idx === 0}
+                  className="p-1 rounded-lg border border-slate-200 dark:border-zinc-800 disabled:opacity-30 cursor-pointer"
+                  aria-label="Move up"
+                >
+                  <ArrowUp className="w-3 h-3" />
+                </button>
+                <button
+                  onClick={() => credDrag.moveBy(idx, 1)}
+                  disabled={idx === credDrag.list.length - 1}
+                  className="p-1 rounded-lg border border-slate-200 dark:border-zinc-800 disabled:opacity-30 cursor-pointer"
+                  aria-label="Move down"
+                >
+                  <ArrowDown className="w-3 h-3" />
+                </button>
+                <button
+                  onClick={() => toggleCredVisible(c)}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 cursor-pointer"
+                  title={c.visible ? 'Hide from public site' : 'Show on public site'}
+                >
+                  {c.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-amber-500" />}
+                </button>
+                <button
+                  onClick={() => setEditingCred(c)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs border border-slate-200 dark:border-zinc-800 cursor-pointer"
+                >
+                  Edit
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!confirm('Delete document?')) return;
+                    await fetch(`/api/admin/credentials?id=${c.id}`, { method: 'DELETE' });
+                    await onReload();
+                  }}
+                  className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Education */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold inline-flex items-center gap-2">
+            <GraduationCap className="w-5 h-5" /> Education ({education.length})
+          </h2>
+          <button
+            onClick={() =>
+              setEditingEdu({
+                kind: 'university',
+                period: '',
+                institution: '',
+                title: '',
+                description: '',
+                credentialId: '',
+                visible: true,
+                sortOrder: education.length + 1,
+              })
+            }
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> Add Education
+          </button>
+        </div>
+
+        {editingEdu && (
+          <form
+            onSubmit={saveEdu}
+            className="rounded-2xl bg-white dark:bg-zinc-900 border border-blue-500/40 p-6 space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <Field label="Kind">
+                <select
+                  value={editingEdu.kind || 'university'}
+                  onChange={(e) =>
+                    setEditingEdu({
+                      ...editingEdu,
+                      kind: e.target.value === 'course' ? 'course' : 'university',
+                    })
+                  }
+                  className={inputCls}
+                >
+                  <option value="university">University</option>
+                  <option value="course">Course</option>
+                </select>
+              </Field>
+              <Field label="Period">
+                <input
+                  value={editingEdu.period || ''}
+                  onChange={(e) => setEditingEdu({ ...editingEdu, period: e.target.value })}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Institution *">
+                <input
+                  required
+                  value={editingEdu.institution || ''}
+                  onChange={(e) => setEditingEdu({ ...editingEdu, institution: e.target.value })}
+                  className={inputCls}
+                />
+              </Field>
+            </div>
+            <Field label="Degree / Course Title *">
+              <input
+                required
+                value={editingEdu.title || ''}
+                onChange={(e) => setEditingEdu({ ...editingEdu, title: e.target.value })}
+                className={inputCls}
+              />
+            </Field>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 cursor-pointer"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingEdu(null)}
+                className="px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-zinc-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="space-y-2.5">
+          {eduDrag.list.map((e, idx) => (
+            <div
+              key={e.id}
+              {...eduDrag.getDragProps(e.id)}
+              className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-zinc-900 border transition-all cursor-grab active:cursor-grabbing ${
+                eduDrag.dragId === e.id
+                  ? 'opacity-40 border-blue-500'
+                  : eduDrag.overId === e.id
+                    ? 'border-blue-500 ring-2 ring-blue-500/20'
+                    : 'border-slate-200 dark:border-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold truncate">{e.title}</p>
+                  <p className="text-xs text-slate-500 truncate">
+                    {e.institution} &middot; {e.period}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => eduDrag.moveBy(idx, -1)}
+                  disabled={idx === 0}
+                  className="p-1 rounded-lg border border-slate-200 dark:border-zinc-800 disabled:opacity-30 cursor-pointer"
+                  aria-label="Move up"
+                >
+                  <ArrowUp className="w-3 h-3" />
+                </button>
+                <button
+                  onClick={() => eduDrag.moveBy(idx, 1)}
+                  disabled={idx === eduDrag.list.length - 1}
+                  className="p-1 rounded-lg border border-slate-200 dark:border-zinc-800 disabled:opacity-30 cursor-pointer"
+                  aria-label="Move down"
+                >
+                  <ArrowDown className="w-3 h-3" />
+                </button>
+                <button
+                  onClick={() => setEditingEdu(e)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs border border-slate-200 dark:border-zinc-800 cursor-pointer"
+                >
+                  Edit
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!confirm('Delete education entry?')) return;
+                    await fetch(`/api/admin/education?id=${e.id}`, { method: 'DELETE' });
+                    await onReload();
+                  }}
+                  className="p-1.5 rounded-lg text-red-500 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== PROFILE & CV MANAGER ==================== */
+function ProfileManager({
+  profile,
+  onReload,
+  notify,
+}: {
+  profile: Profile;
+  onReload: () => Promise<void>;
+  notify: (text: string, type?: 'ok' | 'err') => void;
+}) {
+  const [form, setForm] = useState<Profile>(profile);
+  const [summaryText, setSummaryText] = useState((profile.summary || []).join('\n\n'));
+  const [uploading, setUploading] = useState(false);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload: Profile = {
+      ...form,
+      summary: summaryText
+        .split(/\n\s*\n/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    };
+    const res = await fetch('/api/admin/profile', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      notify('Profile updated');
+      await onReload();
+    } else {
+      notify('Failed to update profile', 'err');
+    }
+  };
+
+  const updateSocial = (idx: number, patch: Partial<SocialLink>) => {
+    const next = [...form.socialLinks];
+    next[idx] = { ...next[idx], ...patch };
+    setForm({ ...form, socialLinks: next });
+  };
+
+  return (
+    <form
+      onSubmit={handleSave}
+      className="rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 space-y-5"
+    >
+      <h2 className="text-lg font-bold">Profile, Photo &amp; CV</h2>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Field label="First Name">
+          <input
+            value={form.firstName}
+            onChange={(e) => setForm({ ...form, firstName: e.target.value })}
+            className={inputCls}
+          />
+        </Field>
+        <Field label="Last Name">
+          <input
+            value={form.lastName}
+            onChange={(e) => setForm({ ...form, lastName: e.target.value })}
+            className={inputCls}
+          />
+        </Field>
+        <Field label="Role Title">
+          <input
+            value={form.title}
+            onChange={(e) => setForm({ ...form, title: e.target.value })}
+            className={inputCls}
+          />
+        </Field>
+      </div>
+
+      <Field label="Hero Tagline">
+        <input
+          value={form.tagline}
+          onChange={(e) => setForm({ ...form, tagline: e.target.value })}
+          className={inputCls}
+        />
+      </Field>
+
+      <Field label="About Summary (blank line = new paragraph)">
+        <textarea
+          rows={4}
+          value={summaryText}
+          onChange={(e) => setSummaryText(e.target.value)}
+          className={inputCls}
+        />
+      </Field>
+
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <Field label="Availability Badge">
+          <input
+            value={form.availabilityStatus}
+            onChange={(e) => setForm({ ...form, availabilityStatus: e.target.value })}
+            className={inputCls}
+          />
+        </Field>
+        <Field label="Email">
+          <input
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            className={inputCls}
+          />
+        </Field>
+        <Field label="Based In">
+          <input
+            value={form.locationLiveIn}
+            onChange={(e) => setForm({ ...form, locationLiveIn: e.target.value })}
+            className={inputCls}
+          />
+        </Field>
+        <Field label="Birth Date (YYYY-MM-DD)">
+          <input
+            value={form.birthDate}
+            onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
+            className={inputCls}
+          />
+        </Field>
+      </div>
+
+      {/* Photo & CV R2 Uploads */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-slate-200 dark:border-zinc-800 p-4 space-y-2">
+          <p className="text-xs font-semibold">Profile Photo</p>
+          <input
+            value={form.photoUrl}
+            onChange={(e) => setForm({ ...form, photoUrl: e.target.value })}
+            className={inputCls}
+          />
+          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 cursor-pointer">
+            <Upload className="w-3.5 h-3.5" /> {uploading ? 'Uploading...' : 'Upload Photo to R2'}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                setUploading(true);
+                try {
+                  const { url } = await uploadToR2(f, 'profile');
+                  setForm((prev) => ({ ...prev, photoUrl: url }));
+                  notify('Photo uploaded');
+                } catch (err) {
+                  notify((err as Error).message, 'err');
+                } finally {
+                  setUploading(false);
+                }
+              }}
+            />
+          </label>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-zinc-800 p-4 space-y-2">
+          <p className="text-xs font-semibold">Resume PDF (Download CV)</p>
+          <input
+            value={form.cvUrl}
+            onChange={(e) => setForm({ ...form, cvUrl: e.target.value })}
+            className={inputCls}
+          />
+          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white cursor-pointer">
+            <Upload className="w-3.5 h-3.5" /> {uploading ? 'Uploading...' : 'Upload PDF to R2'}
+            <input
+              type="file"
+              accept="application/pdf"
+              className="hidden"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                setUploading(true);
+                try {
+                  const { url } = await uploadToR2(f, 'cv');
+                  setForm((prev) => ({ ...prev, cvUrl: url, cvFilename: f.name }));
+                  notify('CV uploaded — click Save Profile to publish');
+                } catch (err) {
+                  notify((err as Error).message, 'err');
+                } finally {
+                  setUploading(false);
+                }
+              }}
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Social Links */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-semibold">Social Links</p>
+          <button
+            type="button"
+            onClick={() =>
+              setForm({
+                ...form,
+                socialLinks: [
+                  ...form.socialLinks,
+                  { label: 'GitHub', platform: 'github', href: 'https://', text: '', showInHero: true },
+                ],
+              })
+            }
+            className="text-xs text-blue-600 hover:underline cursor-pointer"
+          >
+            + Add Link
+          </button>
+        </div>
+        {form.socialLinks.map((s, idx) => (
+          <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+            <input
+              value={s.label}
+              onChange={(e) => updateSocial(idx, { label: e.target.value })}
+              placeholder="Label"
+              className={`${inputCls} sm:col-span-2`}
+            />
+            <input
+              value={s.text}
+              onChange={(e) => updateSocial(idx, { text: e.target.value })}
+              placeholder="Display text"
+              className={`${inputCls} sm:col-span-3`}
+            />
+            <input
+              value={s.href}
+              onChange={(e) => updateSocial(idx, { href: e.target.value })}
+              placeholder="https://..."
+              className={`${inputCls} sm:col-span-5`}
+            />
+            <label className="sm:col-span-1 text-xs inline-flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={s.showInHero !== false}
+                onChange={(e) => updateSocial(idx, { showInHero: e.target.checked })}
+              />
+              Hero
+            </label>
+            <button
+              type="button"
+              onClick={() =>
+                setForm({ ...form, socialLinks: form.socialLinks.filter((_, i) => i !== idx) })
+              }
+              className="sm:col-span-1 text-red-500 text-xs cursor-pointer"
+            >
+              Remove
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <button
+        type="submit"
+        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 cursor-pointer"
+      >
+        <Check className="w-4 h-4" /> Save Profile
+      </button>
+    </form>
+  );
+}
+
+/* ==================== MESSAGES VIEWER ==================== */
+function MessagesViewer({ messages }: { messages: ContactMessage[] }) {
+  if (!messages.length) {
+    return (
+      <div className="rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-10 text-center text-sm text-slate-500">
+        No contact messages yet.
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      {messages.map((m) => (
+        <div
+          key={m.id}
+          className="rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-5 space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold">{m.subject}</p>
+            <span className="text-xs font-mono text-slate-400">{m.createdAt}</span>
+          </div>
+          <p className="text-xs text-blue-600 dark:text-blue-400">
+            {m.name} &lt;{m.email}&gt;
+          </p>
+          <p className="text-sm text-slate-600 dark:text-zinc-300 whitespace-pre-line">{m.message}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const inputCls =
+  'w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500';
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block space-y-1">
+      <span className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+        {label}
+      </span>
+      {children}
+    </label>
+  );
+}

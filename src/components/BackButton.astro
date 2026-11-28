@@ -1,0 +1,36 @@
+---
+interface Props {
+  fallbackHref?: string;
+  label?: string;
+}
+
+const { fallbackHref = '/', label = 'Back' } = Astro.props;
+---
+
+<div class="max-w-6xl mx-auto px-4 sm:px-6 pt-8">
+  <a
+    href={fallbackHref}
+    data-smart-back
+    class="group inline-flex items-center gap-1.5 text-xs font-mono font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 transition-colors"
+  >
+    <span class="group-hover:-translate-x-0.5 transition-transform">&larr;</span>
+    {label}
+  </a>
+</div>
+
+<script is:inline>
+  document.querySelectorAll('[data-smart-back]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      try {
+        if (
+          document.referrer &&
+          new URL(document.referrer).origin === window.location.origin &&
+          window.history.length > 1
+        ) {
+          e.preventDefault();
+          window.history.back();
+        }
+      } catch (err) {}
+    });
+  });
+</script>
