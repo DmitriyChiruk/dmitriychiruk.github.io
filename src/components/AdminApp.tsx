@@ -823,12 +823,6 @@ function ExperienceManager({
   const [detailsText, setDetailsText] = useState('');
   const [checklistText, setChecklistText] = useState('');
   const [tagsText, setTagsText] = useState('');
-  const { list, dragId, overId, getDragProps, moveBy } = useDragReorder(
-    experience,
-    'experience',
-    onReload,
-    notify
-  );
 
   const startEdit = (item: ExperienceItem | null) => {
     const target = item
@@ -1008,46 +1002,20 @@ function ExperienceManager({
 
       <div className="space-y-2.5">
         <p className="text-[11px] font-mono text-slate-400">
-          Drag roles to reorder (top item is expanded by default on the public site).
+          Automatically sorted chronologically by start date (newest first).
         </p>
-        {list.map((exp, idx) => (
+        {experience.map((exp) => (
           <div
             key={exp.id}
-            {...getDragProps(exp.id)}
-            className={`flex items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-zinc-900 border transition-all cursor-grab active:cursor-grabbing ${
-              dragId === exp.id
-                ? 'opacity-40 border-blue-500'
-                : overId === exp.id
-                  ? 'border-blue-500 ring-2 ring-blue-500/20'
-                  : 'border-slate-200 dark:border-zinc-800'
-            }`}
+            className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800"
           >
-            <div className="flex items-center gap-3 min-w-0">
-              <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
-              <div className="min-w-0">
-                <p className="font-semibold text-sm truncate">
-                  {exp.position} <span className="text-slate-400 font-normal">at</span> {exp.company}
-                </p>
-                <p className="text-xs font-mono text-slate-500 mt-0.5">{exp.period}</p>
-              </div>
+            <div className="min-w-0">
+              <p className="font-semibold text-sm truncate">
+                {exp.position} <span className="text-slate-400 font-normal">at</span> {exp.company}
+              </p>
+              <p className="text-xs font-mono text-slate-500 mt-0.5">{exp.period}</p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                onClick={() => moveBy(idx, -1)}
-                disabled={idx === 0}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 disabled:opacity-30 cursor-pointer"
-                aria-label="Move up"
-              >
-                <ArrowUp className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={() => moveBy(idx, 1)}
-                disabled={idx === list.length - 1}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 disabled:opacity-30 cursor-pointer"
-                aria-label="Move down"
-              >
-                <ArrowDown className="w-3.5 h-3.5" />
-              </button>
               <button
                 onClick={() => startEdit(exp)}
                 className="px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-zinc-800 cursor-pointer"
@@ -1188,7 +1156,6 @@ function CredentialsManager({
   const [editingEdu, setEditingEdu] = useState<Partial<EducationItem> | null>(null);
   const [uploading, setUploading] = useState(false);
   const credDrag = useDragReorder(credentials, 'credentials', onReload, notify);
-  const eduDrag = useDragReorder(education, 'education', onReload, notify);
 
   const saveCred = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1549,51 +1516,28 @@ function CredentialsManager({
         )}
 
         <div className="space-y-2.5">
-          {eduDrag.list.map((e, idx) => (
+          <p className="text-[11px] font-mono text-slate-400">
+            Automatically sorted chronologically by start date (newest first).
+          </p>
+          {education.map((e) => (
             <div
               key={e.id}
-              {...eduDrag.getDragProps(e.id)}
-              className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-zinc-900 border transition-all cursor-grab active:cursor-grabbing ${
-                eduDrag.dragId === e.id
-                  ? 'opacity-40 border-blue-500'
-                  : eduDrag.overId === e.id
-                    ? 'border-blue-500 ring-2 ring-blue-500/20'
-                    : 'border-slate-200 dark:border-zinc-800'
-              }`}
+              className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-semibold truncate">{e.title}</p>
-                    {!e.visible && (
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
-                        Hidden
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500 truncate">
-                    {e.institution} &middot; {e.period}
-                  </p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-semibold truncate">{e.title}</p>
+                  {!e.visible && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
+                      Hidden
+                    </span>
+                  )}
                 </div>
+                <p className="text-xs text-slate-500 truncate">
+                  {e.institution} &middot; {e.period}
+                </p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  onClick={() => eduDrag.moveBy(idx, -1)}
-                  disabled={idx === 0}
-                  className="p-1 rounded-lg border border-slate-200 dark:border-zinc-800 disabled:opacity-30 cursor-pointer"
-                  aria-label="Move up"
-                >
-                  <ArrowUp className="w-3 h-3" />
-                </button>
-                <button
-                  onClick={() => eduDrag.moveBy(idx, 1)}
-                  disabled={idx === eduDrag.list.length - 1}
-                  className="p-1 rounded-lg border border-slate-200 dark:border-zinc-800 disabled:opacity-30 cursor-pointer"
-                  aria-label="Move down"
-                >
-                  <ArrowDown className="w-3 h-3" />
-                </button>
                 <button
                   onClick={() => toggleEduVisible(e)}
                   className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 cursor-pointer"

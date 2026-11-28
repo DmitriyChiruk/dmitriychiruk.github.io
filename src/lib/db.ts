@@ -69,6 +69,28 @@ export const DEFAULT_PROFILE: Profile = {
   ],
 };
 
+const MONTHS_SHORT = [
+  'jan', 'feb', 'mar', 'apr', 'may', 'jun',
+  'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
+];
+
+export function getPeriodStartSortKey(period: string): number {
+  const raw = (period || '').trim();
+  if (!raw) return 0;
+  const startPart = raw.split(/\s*[–—-]\s*/)[0]?.trim() || '';
+
+  const mMatch = /^([A-Za-z]{3,9})\s+(\d{4})$/.exec(startPart);
+  if (mMatch) {
+    const idx = MONTHS_SHORT.indexOf(mMatch[1].slice(0, 3).toLowerCase());
+    if (idx !== -1) return Number(mMatch[2]) * 100 + (idx + 1);
+  }
+
+  const yMatch = /(\d{4})/.exec(startPart);
+  if (yMatch) return Number(yMatch[1]) * 100;
+
+  return 0;
+}
+
 export function calculateAge(birthDate: string): number | null {
   if (!birthDate) return null;
   const parts = birthDate.split('-').map(Number);
@@ -163,6 +185,10 @@ export async function getPortfolioData(
         sortOrder: Number(r.sort_order ?? 0),
       })
     );
+    experience.sort((a, b) => {
+      const diff = getPeriodStartSortKey(b.period) - getPeriodStartSortKey(a.period);
+      return diff !== 0 ? diff : a.sortOrder - b.sortOrder;
+    });
 
     const skills: SkillItem[] = ((skillsRes.results ?? []) as Record<string, unknown>[]).map(
       (r) => ({
@@ -188,6 +214,10 @@ export async function getPortfolioData(
         sortOrder: Number(r.sort_order ?? 0),
       })
     );
+    education.sort((a, b) => {
+      const diff = getPeriodStartSortKey(b.period) - getPeriodStartSortKey(a.period);
+      return diff !== 0 ? diff : a.sortOrder - b.sortOrder;
+    });
 
     const credentials: CredentialItem[] = (
       (credRes.results ?? []) as Record<string, unknown>[]
