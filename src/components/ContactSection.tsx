@@ -25,6 +25,7 @@ export default function ContactSection({ socialLinks, email, turnstileSiteKey }:
   const [senderEmail, setSenderEmail] = useState('');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
+  const [website, setWebsite] = useState(''); // honeypot
   const [turnstileToken, setTurnstileToken] = useState('');
   const [status, setStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [feedback, setFeedback] = useState('');
@@ -72,6 +73,7 @@ export default function ContactSection({ socialLinks, email, turnstileSiteKey }:
           email: senderEmail,
           subject,
           message,
+          website,
           turnstileToken,
         }),
       });
@@ -165,6 +167,17 @@ export default function ContactSection({ socialLinks, email, turnstileSiteKey }:
               onSubmit={handleSubmit}
               className="w-full h-full flex flex-col rounded-2xl bg-white dark:bg-zinc-900/90 border border-slate-200/90 dark:border-zinc-800 p-6 sm:p-8 shadow-xs gap-4"
             >
+              {/* Hidden honeypot field to trap simple bots */}
+              <input
+                type="text"
+                name="website"
+                tabIndex={-1}
+                autoComplete="off"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                aria-hidden="true"
+                className="hidden"
+              />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label
