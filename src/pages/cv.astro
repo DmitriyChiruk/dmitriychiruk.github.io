@@ -72,8 +72,18 @@ const webLinks = profile.socialLinks.filter(
 
   <!-- A4 Printable Sheet -->
   <main class="flex-1 py-8 px-4 print:p-0 bg-slate-100 dark:bg-zinc-950 print:bg-white">
+    <table class="w-full max-w-[820px] mx-auto border-collapse print:max-w-none">
+      <thead class="hidden print:table-header-group">
+        <tr><td class="h-[15mm]"></td></tr>
+      </thead>
+      <tfoot class="hidden print:table-footer-group">
+        <tr><td class="h-[15mm]"></td></tr>
+      </tfoot>
+      <tbody>
+        <tr>
+          <td class="p-0 print:px-[18mm]">
     <article
-      class="max-w-[820px] mx-auto bg-white text-slate-900 rounded-2xl print:rounded-none shadow-sm print:shadow-none border border-slate-200 print:border-0 p-8 sm:p-11 print:px-6 print:py-4 space-y-6 text-[13px] leading-[1.45]"
+      class="bg-white text-slate-900 rounded-2xl print:rounded-none shadow-sm print:shadow-none border border-slate-200 print:border-0 p-8 sm:p-11 print:p-0 space-y-6 text-[13px] leading-[1.45]"
     >
       <!-- Header -->
       <header class="border-b border-slate-200 pb-4 space-y-1.5">
@@ -126,8 +136,8 @@ const webLinks = profile.socialLinks.filter(
       <!-- Professional Summary -->
       {
         (profile.summary.length > 0 || profile.tagline) && (
-          <section class="space-y-1.5">
-            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
+          <section class="cv-block space-y-1.5">
+            <h2 class="cv-heading text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
               Professional Summary
             </h2>
             <div class="space-y-1.5 text-slate-700">
@@ -144,8 +154,8 @@ const webLinks = profile.socialLinks.filter(
       <!-- Skills -->
       {
         Object.keys(skillGroups).length > 0 && (
-          <section class="space-y-1.5">
-            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
+          <section class="cv-block space-y-1.5">
+            <h2 class="cv-heading text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
               Skills
             </h2>
             <ul class="space-y-1 text-slate-700">
@@ -166,12 +176,12 @@ const webLinks = profile.socialLinks.filter(
       {
         experience.length > 0 && (
           <section class="space-y-3">
-            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
+            <h2 class="cv-heading text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
               Employment History
             </h2>
             <div class="space-y-4">
               {experience.map((exp) => (
-                <div class="break-inside-avoid space-y-1.5">
+                <div class="cv-block space-y-1.5">
                   <div class="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 class="font-bold text-slate-950 text-[13.5px]">
                       {exp.position} <span class="font-normal text-slate-400">|</span>{' '}
@@ -211,13 +221,13 @@ const webLinks = profile.socialLinks.filter(
       <!-- Selected Projects -->
       {
         displayProjects.length > 0 && (
-          <section class="space-y-2.5">
-            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
+          <section class="cv-block space-y-2.5">
+            <h2 class="cv-heading text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
               Selected Projects
             </h2>
             <ul class="list-disc pl-5 space-y-2 text-slate-700">
               {displayProjects.map((p) => (
-                <li class="break-inside-avoid">
+                <li class="cv-block">
                   <strong class="text-slate-950">{p.title}:</strong>{' '}
                   {p.subtitle || p.description.split(/\n/)[0]}
                   {p.tags.length > 0 && (
@@ -236,19 +246,19 @@ const webLinks = profile.socialLinks.filter(
       <!-- Education -->
       {
         (universities.length > 0 || courses.length > 0) && (
-          <section class="space-y-2">
-            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
+          <section class="cv-block space-y-2">
+            <h2 class="cv-heading text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-1">
               Education
             </h2>
             <ul class="list-disc pl-5 space-y-1 text-slate-700">
               {universities.map((u) => (
-                <li class="break-inside-avoid">
+                <li class="cv-block">
                   <strong class="text-slate-950">{u.title}</strong> |{' '}
                   <span class="italic">{u.institution}</span> | {u.period}
                 </li>
               ))}
               {courses.map((c) => (
-                <li class="break-inside-avoid">
+                <li class="cv-block">
                   <strong class="text-slate-950">{c.institution}:</strong> {c.title}
                   {c.credentialId ? ` (Credential ID: ${c.credentialId})` : ''}
                   {c.period ? ` · ${c.period}` : ''}
@@ -259,5 +269,9 @@ const webLinks = profile.socialLinks.filter(
         )
       }
     </article>
+          </td>
+        </tr>
+      </tbody>
+    </table>
   </main>
 </Layout>

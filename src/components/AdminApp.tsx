@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   FolderKanban,
   GraduationCap,
   GripVertical,
@@ -271,6 +272,16 @@ export default function AdminApp({ initialAuthenticated, authVia, authUser }: Pr
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
             </button>
+            <a
+              href="/cv"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800"
+              title="Open auto-generated printable CV"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Generate CV</span>
+            </a>
             <a
               href="/"
               target="_blank"
