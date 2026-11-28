@@ -8,6 +8,7 @@ interface Env {
   MEDIA: R2Bucket;
   PUBLIC_SITE_URL?: string;
   PUBLIC_TURNSTILE_SITE_KEY?: string;
+  PUBLIC_GOOGLE_SITE_VERIFICATION?: string;
   TURNSTILE_SECRET_KEY?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;

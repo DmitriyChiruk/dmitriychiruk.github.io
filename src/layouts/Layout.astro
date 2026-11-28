@@ -19,8 +19,29 @@ const metaDesc =
 const ogImage = profile?.photoUrl
   ? profile.photoUrl.startsWith('http')
     ? profile.photoUrl
-    : `${siteUrl}${profile.photoUrl}`
+    : `${siteUrl.replace(/\/+$/, '')}${profile.photoUrl}`
   : '';
+const googleVerification = Astro.locals.runtime?.env?.PUBLIC_GOOGLE_SITE_VERIFICATION || '';
+
+const personJsonLd =
+  profile && !noIndex
+    ? JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'Person',
+        name: fullName,
+        jobTitle: profile.title,
+        description: metaDesc,
+        url: siteUrl || Astro.url.origin,
+        image: ogImage || undefined,
+        email: profile.email ? `mailto:${profile.email}` : undefined,
+        address: profile.locationLiveIn
+          ? { '@type': 'PostalAddress', addressLocality: profile.locationLiveIn }
+          : undefined,
+        sameAs: (profile.socialLinks || [])
+          .map((s) => s.href)
+          .filter((h) => h.startsWith('http')),
+      })
+    : null;
 ---
 
 <!doctype html>
@@ -31,6 +52,8 @@ const ogImage = profile?.photoUrl
     <title>{title}</title>
     <meta name="description" content={metaDesc} />
     {noIndex && <meta name="robots" content="noindex, nofollow" />}
+    {siteUrl && !noIndex && <link rel="canonical" href={siteUrl} />}
+    {googleVerification && <meta name="google-site-verification" content={googleVerification} />}
 
     <!-- Open Graph / Telegram / LinkedIn preview -->
     <meta property="og:type" content="website" />
@@ -43,6 +66,7 @@ const ogImage = profile?.photoUrl
     <meta name="twitter:description" content={metaDesc} />
     {ogImage && <meta name="twitter:image" content={ogImage} />}
     <meta name="author" content={fullName} />
+    {personJsonLd && <script type="application/ld+json" set:html={personJsonLd} />}
 
     <link rel="icon" type="image/svg+xml" href="/img/logoBold.svg" />
 
