@@ -1216,6 +1216,16 @@ function CredentialsManager({
     await onReload();
   };
 
+  const toggleEduVisible = async (e: EducationItem) => {
+    await fetch('/api/admin/education', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...e, visible: !e.visible }),
+    });
+    notify(e.visible ? 'Education hidden' : 'Education visible');
+    await onReload();
+  };
+
   const saveEdu = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingEdu) return;
@@ -1518,6 +1528,14 @@ function CredentialsManager({
                 className={inputCls}
               />
             </Field>
+            <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editingEdu.visible !== false}
+                onChange={(e) => setEditingEdu({ ...editingEdu, visible: e.target.checked })}
+              />
+              Visible on public site
+            </label>
             <div className="flex gap-2">
               <button
                 type="submit"
@@ -1552,7 +1570,14 @@ function CredentialsManager({
               <div className="flex items-center gap-2.5 min-w-0">
                 <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold truncate">{e.title}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-semibold truncate">{e.title}</p>
+                    {!e.visible && (
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
+                        Hidden
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500 truncate">
                     {e.institution} &middot; {e.period}
                   </p>
@@ -1574,6 +1599,18 @@ function CredentialsManager({
                   aria-label="Move down"
                 >
                   <ArrowDown className="w-3 h-3" />
+                </button>
+                <button
+                  onClick={() => toggleEduVisible(e)}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 cursor-pointer"
+                  title={e.visible ? 'Hide from public site' : 'Show on public site'}
+                  aria-label={e.visible ? 'Hide from public site' : 'Show on public site'}
+                >
+                  {e.visible ? (
+                    <Eye className="w-3.5 h-3.5" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5 text-amber-500" />
+                  )}
                 </button>
                 <button
                   onClick={() => setEditingEdu(e)}
