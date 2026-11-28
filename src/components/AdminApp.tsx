@@ -1974,30 +1974,52 @@ function parsePeriodString(period: string): {
   return { start, end: parseMonthToken(second), isPresent: false };
 }
 
+function compareYearMonth(a: string, b: string): number {
+  if (!a || !b) return 0;
+  const parse = (v: string) => {
+    const [y, m] = v.split('-').map(Number);
+    return (y || 0) * 100 + (m || 1);
+  };
+  return parse(a) - parse(b);
+}
+
 function MonthYearDropdown({
   value,
   onChange,
   placeholder,
   disabled = false,
+  minValue = '',
 }: {
   value: string;
   onChange: (val: string) => void;
   placeholder: string;
   disabled?: boolean;
+  minValue?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const initialYear = value ? Number(value.slice(0, 4)) || CURRENT_YEAR : CURRENT_YEAR;
+  const minYear = minValue ? Number(minValue.slice(0, 4)) || null : null;
+  const minMonth = minValue && minValue.includes('-') ? Number(minValue.split('-')[1]) : null;
+  const initialYear = Math.max(
+    minYear ?? 0,
+    value ? Number(value.slice(0, 4)) || CURRENT_YEAR : CURRENT_YEAR
+  );
   const selectedMonth = value.includes('-') ? Number(value.split('-')[1]) : null;
   const [viewYear, setViewYear] = useState(initialYear);
 
   useEffect(() => {
-    if (value) {
-      const y = Number(value.slice(0, 4));
-      if (y) setViewYear(y);
-    }
-  }, [value]);
+    const targetYear = value ? Number(value.slice(0, 4)) || CURRENT_YEAR : viewYear;
+    setViewYear(minYear ? Math.max(minYear, targetYear) : targetYear);
+  }, [value, minYear]);
 
+  const availableYears = minYear ? YEAR_OPTIONS.filter((y) => y >= minYear) : YEAR_OPTIONS;
   const displayLabel = formatMonthValue(value);
+
+  const isMonthBeforeMin = (y: number, mNum: number) => {
+    if (!minYear) return false;
+    if (y < minYear) return true;
+    if (y === minYear && minMonth !== null && mNum < minMonth) return true;
+    return false;
+  };
 
   return (
     <div className="relative flex-1 min-w-[140px]">
@@ -2021,8 +2043,9 @@ function MonthYearDropdown({
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setViewYear((y) => y - 1)}
-                className="px-2 py-1 rounded-lg text-xs border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                disabled={minYear !== null && viewYear <= minYear}
+                onClick={() => setViewYear((y) => (minYear !== null ? Math.max(minYear, y - 1) : y - 1))}
+                className="px-2 py-1 rounded-lg text-xs border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                 aria-label="Previous year"
               >
                 &larr;
@@ -2032,7 +2055,7 @@ function MonthYearDropdown({
                 onChange={(e) => setViewYear(Number(e.target.value))}
                 className="flex-1 px-2 py-1 rounded-lg text-xs font-semibold text-center bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 cursor-pointer"
               >
-                {YEAR_OPTIONS.map((y) => (
+                {availableYears.map((y) => (
                   <option key={y} value={y}>
                     {y}
                   </option>
@@ -2052,20 +2075,24 @@ function MonthYearDropdown({
             <div className="grid grid-cols-3 gap-1.5">
               {MONTHS_SHORT.map((mName, idx) => {
                 const mNum = idx + 1;
+                const blocked = isMonthBeforeMin(viewYear, mNum);
                 const isSelected =
                   selectedMonth === mNum && value.startsWith(String(viewYear));
                 return (
                   <button
                     key={mName}
                     type="button"
+                    disabled={blocked}
                     onClick={() => {
                       onChange(`${viewYear}-${String(mNum).padStart(2, '0')}`);
                       setOpen(false);
                     }}
-                    className={`py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-50 dark:bg-zinc-950 text-slate-700 dark:text-zinc-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 hover:text-blue-600 dark:hover:text-blue-400'
+                    className={`py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                      blocked
+                        ? 'opacity-30 cursor-not-allowed bg-slate-50 dark:bg-zinc-950 text-slate-400'
+                        : isSelected
+                          ? 'bg-blue-600 text-white cursor-pointer'
+                          : 'bg-slate-50 dark:bg-zinc-950 text-slate-700 dark:text-zinc-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer'
                     }`}
                   >
                     {mName}
@@ -2078,11 +2105,12 @@ function MonthYearDropdown({
             <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-zinc-800 text-[11px]">
               <button
                 type="button"
+                disabled={minYear !== null && viewYear < minYear}
                 onClick={() => {
                   onChange(String(viewYear));
                   setOpen(false);
                 }}
-                className="font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                className="font-medium text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-30 cursor-pointer"
               >
                 Use year only ({viewYear})
               </button>
@@ -2191,12 +2219,15 @@ function PeriodPicker({
             placeholder="Start (e.g. Oct 2025)"
             onChange={(v) => {
               setStart(v);
-              emit(v, end, isPresent);
+              const nextEnd = v && end && compareYearMonth(end, v) < 0 ? '' : end;
+              if (nextEnd !== end) setEnd(nextEnd);
+              emit(v, nextEnd, isPresent);
             }}
           />
           <span className="text-xs text-slate-400">&ndash;</span>
           <MonthYearDropdown
             value={end}
+            minValue={start}
             disabled={isPresent}
             placeholder={isPresent ? 'Present' : 'End (e.g. Aug 2026)'}
             onChange={(v) => {
