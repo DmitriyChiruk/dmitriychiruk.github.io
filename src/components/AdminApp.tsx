@@ -906,7 +906,7 @@ function ExperienceManager({
           onSubmit={handleSave}
           className="rounded-2xl bg-white dark:bg-zinc-900 border border-blue-500/40 p-6 space-y-4"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Position *">
               <input
                 required
@@ -923,16 +923,13 @@ function ExperienceManager({
                 className={inputCls}
               />
             </Field>
-            <Field label="Period *">
-              <input
-                required
-                value={editing.period || ''}
-                onChange={(e) => setEditing({ ...editing, period: e.target.value })}
-                className={inputCls}
-                placeholder="Oct 2024 – Present"
-              />
-            </Field>
           </div>
+
+          <PeriodPicker
+            label="Period *"
+            value={editing.period || ''}
+            onChange={(next) => setEditing({ ...editing, period: next })}
+          />
 
           <Field label="Summary / Details">
             <textarea
@@ -1307,14 +1304,12 @@ function CredentialsManager({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <Field label="Issued Date">
-                <input
-                  value={editingCred.issuedDate || ''}
-                  onChange={(e) => setEditingCred({ ...editingCred, issuedDate: e.target.value })}
-                  className={inputCls}
-                  placeholder="2024"
-                />
-              </Field>
+              <PeriodPicker
+                label="Issued Date"
+                value={editingCred.issuedDate || ''}
+                onChange={(next) => setEditingCred({ ...editingCred, issuedDate: next })}
+                singleDate
+              />
               <Field label="Credential ID">
                 <input
                   value={editingCred.credentialId || ''}
@@ -1488,7 +1483,7 @@ function CredentialsManager({
             onSubmit={saveEdu}
             className="rounded-2xl bg-white dark:bg-zinc-900 border border-blue-500/40 p-6 space-y-4"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Kind">
                 <select
                   value={editingEdu.kind || 'university'}
@@ -1504,13 +1499,6 @@ function CredentialsManager({
                   <option value="course">Course</option>
                 </select>
               </Field>
-              <Field label="Period">
-                <input
-                  value={editingEdu.period || ''}
-                  onChange={(e) => setEditingEdu({ ...editingEdu, period: e.target.value })}
-                  className={inputCls}
-                />
-              </Field>
               <Field label="Institution *">
                 <input
                   required
@@ -1520,6 +1508,11 @@ function CredentialsManager({
                 />
               </Field>
             </div>
+            <PeriodPicker
+              label="Period"
+              value={editingEdu.period || ''}
+              onChange={(next) => setEditingEdu({ ...editingEdu, period: next })}
+            />
             <Field label="Degree / Course Title *">
               <input
                 required
@@ -1926,6 +1919,178 @@ function MessagesViewer({ messages }: { messages: ContactMessage[] }) {
 
 const inputCls =
   'w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500';
+
+const MONTHS_SHORT = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+function formatMonthValue(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  if (!y || !m || m < 1 || m > 12) return '';
+  return `${MONTHS_SHORT[m - 1]} ${y}`;
+}
+
+function parseMonthToken(token: string): string {
+  const t = token.trim();
+  // Match "Oct 2025" or "October 2025"
+  const mMatch = /^([A-Za-z]{3,9})\s+(\d{4})$/.exec(t);
+  if (mMatch) {
+    const idx = MONTHS_SHORT.findIndex(
+      (m) => m.toLowerCase() === mMatch[1].slice(0, 3).toLowerCase()
+    );
+    if (idx !== -1) {
+      return `${mMatch[2]}-${String(idx + 1).padStart(2, '0')}`;
+    }
+  }
+  // Match "2023"
+  const yMatch = /^(\d{4})$/.exec(t);
+  if (yMatch) {
+    return `${yMatch[1]}-01`;
+  }
+  return '';
+}
+
+function parsePeriodString(period: string): {
+  start: string;
+  end: string;
+  isPresent: boolean;
+} {
+  const raw = (period || '').trim();
+  if (!raw) return { start: '', end: '', isPresent: false };
+  const parts = raw.split(/\s*[–—-]\s*/);
+  const start = parseMonthToken(parts[0] || '');
+  if (parts.length < 2) {
+    return { start, end: '', isPresent: false };
+  }
+  const second = (parts[1] || '').trim();
+  if (/^present$/i.test(second)) {
+    return { start, end: '', isPresent: true };
+  }
+  return { start, end: parseMonthToken(second), isPresent: false };
+}
+
+function PeriodPicker({
+  label = 'Period',
+  value,
+  onChange,
+  singleDate = false,
+}: {
+  label?: string;
+  value: string;
+  onChange: (next: string) => void;
+  singleDate?: boolean;
+}) {
+  const parsed = parsePeriodString(value);
+  const [start, setStart] = useState(parsed.start);
+  const [end, setEnd] = useState(parsed.end);
+  const [isPresent, setIsPresent] = useState(parsed.isPresent);
+  const [customMode, setCustomMode] = useState(false);
+
+  useEffect(() => {
+    const p = parsePeriodString(value);
+    setStart(p.start);
+    setEnd(p.end);
+    setIsPresent(p.isPresent);
+  }, [value]);
+
+  const emit = (nextStart: string, nextEnd: string, nextPresent: boolean) => {
+    const s = formatMonthValue(nextStart);
+    if (singleDate) {
+      onChange(s);
+      return;
+    }
+    if (!s) {
+      onChange('');
+      return;
+    }
+    if (nextPresent) {
+      onChange(`${s} – Present`);
+      return;
+    }
+    const e = formatMonthValue(nextEnd);
+    onChange(e ? `${s} – ${e}` : s);
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+          {label}
+          {value && (
+            <span className="ml-2 font-mono text-[10px] text-blue-600 dark:text-blue-400">
+              ({value})
+            </span>
+          )}
+        </span>
+        <button
+          type="button"
+          onClick={() => setCustomMode((v) => !v)}
+          className="text-[10px] font-mono text-slate-400 hover:text-blue-600 cursor-pointer"
+        >
+          {customMode ? 'Use calendar' : 'Custom text'}
+        </button>
+      </div>
+
+      {customMode ? (
+        <input
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={singleDate ? 'e.g. Oct 2025 or 2023' : 'e.g. Oct 2025 – Present'}
+          className={inputCls}
+        />
+      ) : singleDate ? (
+        <input
+          type="month"
+          value={start}
+          onChange={(e) => {
+            setStart(e.target.value);
+            emit(e.target.value, '', false);
+          }}
+          className={inputCls}
+        />
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="month"
+            value={start}
+            onChange={(e) => {
+              setStart(e.target.value);
+              emit(e.target.value, end, isPresent);
+            }}
+            className={`${inputCls} flex-1 min-w-[130px]`}
+            aria-label="Start month"
+          />
+          <span className="text-xs text-slate-400">&ndash;</span>
+          <input
+            type="month"
+            value={end}
+            disabled={isPresent}
+            onChange={(e) => {
+              setEnd(e.target.value);
+              emit(start, e.target.value, false);
+            }}
+            className={`${inputCls} flex-1 min-w-[130px] disabled:opacity-40`}
+            aria-label="End month"
+          />
+          <label className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-2 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 cursor-pointer shrink-0">
+            <input
+              type="checkbox"
+              checked={isPresent}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setIsPresent(checked);
+                if (checked) setEnd('');
+                emit(start, checked ? '' : end, checked);
+              }}
+            />
+            Present
+          </label>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
