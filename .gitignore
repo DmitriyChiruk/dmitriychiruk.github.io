@@ -12,6 +12,9 @@ dist/
 .dev.vars
 !.env.example
 
+# Local AI handoff / private notes
+PROJECT_CONTEXT.local.md
+
 # OS / Editor
 .DS_Store
 Thumbs.db
