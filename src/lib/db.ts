@@ -249,9 +249,20 @@ export async function getPortfolioData(
   }
 }
 
+export async function ensureMessagesReadColumn(db: D1Database): Promise<void> {
+  try {
+    await db
+      .prepare('ALTER TABLE contact_messages ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0')
+      .run();
+  } catch {
+    // Column already exists
+  }
+}
+
 export async function getContactMessages(db: D1Database | undefined): Promise<ContactMessage[]> {
   if (!db) return [];
   try {
+    await ensureMessagesReadColumn(db);
     const res = await db
       .prepare('SELECT * FROM contact_messages ORDER BY id DESC LIMIT 100')
       .all();
@@ -261,6 +272,7 @@ export async function getContactMessages(db: D1Database | undefined): Promise<Co
       email: String(r.email ?? ''),
       subject: String(r.subject ?? ''),
       message: String(r.message ?? ''),
+      isRead: Boolean(r.is_read),
       createdAt: String(r.created_at ?? ''),
     }));
   } catch {

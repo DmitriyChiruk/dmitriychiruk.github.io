@@ -15,6 +15,8 @@ import {
   GripVertical,
   Inbox,
   LogOut,
+  Mail,
+  MailOpen,
   Plus,
   RefreshCw,
   Save,
@@ -22,6 +24,7 @@ import {
   Upload,
   User,
   Wrench,
+  X,
 } from 'lucide-react';
 import type {
   ContactMessage,
@@ -237,7 +240,9 @@ export default function AdminApp({ initialAuthenticated, authVia, authUser }: Pr
     );
   }
 
-  const tabs: { key: TabKey; label: string; icon: typeof FolderKanban; count?: number }[] = [
+  const unreadCount = (data?.messages || []).filter((m) => !m.isRead).length;
+
+  const tabs: { key: TabKey; label: string; icon: typeof FolderKanban; count?: number; highlight?: boolean }[] = [
     { key: 'projects', label: 'Projects', icon: FolderKanban, count: data?.projects.length },
     { key: 'experience', label: 'Experience', icon: Briefcase, count: data?.experience.length },
     { key: 'skills', label: 'Skills', icon: Wrench, count: data?.skills.length },
@@ -248,7 +253,13 @@ export default function AdminApp({ initialAuthenticated, authVia, authUser }: Pr
       count: (data?.education.length || 0) + (data?.credentials.length || 0),
     },
     { key: 'profile', label: 'Profile & CV', icon: User },
-    { key: 'messages', label: 'Messages', icon: Inbox, count: data?.messages.length },
+    {
+      key: 'messages',
+      label: 'Messages',
+      icon: Inbox,
+      count: unreadCount > 0 ? unreadCount : data?.messages.length,
+      highlight: unreadCount > 0,
+    },
   ];
 
   return (
@@ -335,7 +346,15 @@ export default function AdminApp({ initialAuthenticated, authVia, authUser }: Pr
                 <Icon className="w-3.5 h-3.5" />
                 {t.label}
                 {typeof t.count === 'number' && (
-                  <span className="font-mono text-[10px] opacity-70">{t.count}</span>
+                  <span
+                    className={`font-mono text-[10px] ${
+                      t.highlight
+                        ? 'px-1.5 py-0.5 rounded-full bg-blue-600 text-white'
+                        : 'opacity-70'
+                    }`}
+                  >
+                    {t.count}
+                  </span>
                 )}
               </button>
             );
@@ -366,7 +385,9 @@ export default function AdminApp({ initialAuthenticated, authVia, authUser }: Pr
             {tab === 'profile' && (
               <ProfileManager profile={data.profile} onReload={loadData} notify={notify} />
             )}
-            {tab === 'messages' && <MessagesViewer messages={data.messages} />}
+            {tab === 'messages' && (
+              <MessagesViewer messages={data.messages} onReload={loadData} notify={notify} />
+            )}
           </>
         )}
       </div>
@@ -1853,32 +1874,255 @@ function ProfileManager({
   );
 }
 
-/* ==================== MESSAGES VIEWER ==================== */
-function MessagesViewer({ messages }: { messages: ContactMessage[] }) {
+/* ==================== MESSAGES INBOX ==================== */
+function MessagesViewer({
+  messages,
+  onReload,
+  notify,
+}: {
+  messages: ContactMessage[];
+  onReload: () => Promise<void>;
+  notify: (text: string, type?: 'ok' | 'err') => void;
+}) {
+  const [selected, setSelected] = useState<ContactMessage | null>(null);
+  const readCount = messages.filter((m) => m.isRead).length;
+  const unreadCount = messages.length - readCount;
+
+  const setReadStatus = async (msg: ContactMessage, isRead: boolean) => {
+    const res = await fetch('/api/admin/messages', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: msg.id, isRead }),
+    });
+    if (res.ok) {
+      setSelected((prev) => (prev && prev.id === msg.id ? { ...prev, isRead } : prev));
+      await onReload();
+    }
+  };
+
+  const openMessage = async (msg: ContactMessage) => {
+    setSelected(msg);
+    if (!msg.isRead) {
+      await setReadStatus(msg, true);
+    }
+  };
+
+  const deleteMessage = async (id: number) => {
+    if (!confirm('Delete this message?')) return;
+    const res = await fetch(`/api/admin/messages?id=${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      if (selected?.id === id) setSelected(null);
+      notify('Message deleted');
+      await onReload();
+    }
+  };
+
+  const deleteAllRead = async () => {
+    if (!readCount) return;
+    if (!confirm(`Delete all ${readCount} read message(s)?`)) return;
+    const res = await fetch('/api/admin/messages?mode=read', { method: 'DELETE' });
+    if (res.ok) {
+      if (selected?.isRead) setSelected(null);
+      notify(`Deleted ${readCount} read message(s)`);
+      await onReload();
+    }
+  };
+
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelected(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selected]);
+
   if (!messages.length) {
     return (
       <div className="rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-10 text-center text-sm text-slate-500">
-        No contact messages yet.
+        Inbox is empty.
       </div>
     );
   }
+
   return (
-    <div className="space-y-3">
-      {messages.map((m) => (
-        <div
-          key={m.id}
-          className="rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-5 space-y-2"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-semibold">{m.subject}</p>
-            <span className="text-xs font-mono text-slate-400">{m.createdAt}</span>
-          </div>
-          <p className="text-xs text-blue-600 dark:text-blue-400">
-            {m.name} &lt;{m.email}&gt;
-          </p>
-          <p className="text-sm text-slate-600 dark:text-zinc-300 whitespace-pre-line">{m.message}</p>
+    <div className="space-y-4">
+      {/* Inbox Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <h2 className="text-lg font-bold">Inbox ({messages.length})</h2>
+          {unreadCount > 0 && (
+            <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-blue-600/10 text-blue-600 dark:text-blue-400">
+              {unreadCount} unread
+            </span>
+          )}
         </div>
-      ))}
+
+        {readCount > 0 && (
+          <button
+            onClick={deleteAllRead}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-red-600 border border-red-200 dark:border-red-900/60 bg-red-50/60 dark:bg-red-950/20 hover:bg-red-100/70 dark:hover:bg-red-950/40 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Delete all read ({readCount})
+          </button>
+        )}
+      </div>
+
+      {/* Compact Inbox List */}
+      <div className="rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 overflow-hidden">
+        {messages.map((m) => (
+          <div
+            key={m.id}
+            onClick={() => openMessage(m)}
+            className={`group flex items-center gap-3 px-4 py-3.5 transition-colors cursor-pointer ${
+              m.isRead
+                ? 'bg-slate-50/40 dark:bg-zinc-950/30 hover:bg-slate-100/70 dark:hover:bg-zinc-800/50'
+                : 'bg-white dark:bg-zinc-900 hover:bg-blue-50/40 dark:hover:bg-blue-950/20'
+            }`}
+          >
+            {/* Unread / Read Status Indicator */}
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                m.isRead ? 'bg-slate-300 dark:bg-zinc-700' : 'bg-blue-600 dark:bg-blue-400'
+              }`}
+              title={m.isRead ? 'Read' : 'Unread'}
+            />
+
+            {/* Main Row Content */}
+            <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-3 items-baseline">
+              <span
+                className={`sm:col-span-3 text-xs sm:text-sm truncate ${
+                  m.isRead
+                    ? 'font-normal text-slate-500 dark:text-zinc-400'
+                    : 'font-semibold text-slate-900 dark:text-zinc-50'
+                }`}
+              >
+                {m.name}
+              </span>
+              <div className="sm:col-span-7 flex items-baseline gap-2 min-w-0">
+                <span
+                  className={`text-xs sm:text-sm truncate shrink-0 max-w-[55%] ${
+                    m.isRead
+                      ? 'font-medium text-slate-600 dark:text-zinc-400'
+                      : 'font-semibold text-slate-900 dark:text-zinc-100'
+                  }`}
+                >
+                  {m.subject}
+                </span>
+                <span className="text-xs text-slate-400 dark:text-zinc-500 truncate">
+                  &mdash; {m.message.replace(/\s+/g, ' ')}
+                </span>
+              </div>
+              <span className="sm:col-span-2 text-[11px] font-mono text-slate-400 sm:text-right shrink-0">
+                {m.createdAt.slice(0, 16)}
+              </span>
+            </div>
+
+            {/* Quick Row Actions */}
+            <div
+              className="flex items-center gap-1 shrink-0"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                onClick={() => setReadStatus(m, !m.isRead)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-200/60 dark:hover:bg-zinc-800 cursor-pointer"
+                title={m.isRead ? 'Mark as unread' : 'Mark as read'}
+                aria-label={m.isRead ? 'Mark as unread' : 'Mark as read'}
+              >
+                {m.isRead ? <Mail className="w-3.5 h-3.5" /> : <MailOpen className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                onClick={() => deleteMessage(m.id)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                title="Delete message"
+                aria-label="Delete message"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Message Detail Card Modal */}
+      {selected && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm"
+          onClick={() => setSelected(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={selected.subject}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-slate-200 dark:border-zinc-800 bg-slate-50/80 dark:bg-zinc-900/70">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-zinc-100">
+                  {selected.subject}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  From{' '}
+                  <strong className="text-slate-800 dark:text-zinc-200">{selected.name}</strong>{' '}
+                  &lt;
+                  <a
+                    href={`mailto:${selected.email}`}
+                    className="text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    {selected.email}
+                  </a>
+                  &gt; &middot; <span className="font-mono">{selected.createdAt}</span>
+                </p>
+              </div>
+              <button
+                onClick={() => setSelected(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/60 dark:hover:bg-zinc-800 cursor-pointer"
+                aria-label="Close message"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto flex-1 text-sm text-slate-700 dark:text-zinc-200 leading-relaxed whitespace-pre-line">
+              {selected.message}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-3.5 border-t border-slate-200 dark:border-zinc-800 bg-slate-50/60 dark:bg-zinc-900/50">
+              <a
+                href={`mailto:${selected.email}?subject=${encodeURIComponent(`Re: ${selected.subject}`)}`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90"
+              >
+                <Mail className="w-3.5 h-3.5" /> Reply via Email
+              </a>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setReadStatus(selected, !selected.isRead)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  {selected.isRead ? (
+                    <>
+                      <Mail className="w-3.5 h-3.5" /> Mark unread
+                    </>
+                  ) : (
+                    <>
+                      <MailOpen className="w-3.5 h-3.5" /> Mark read
+                    </>
+                  )}
+                </button>
+                <button
+                  onClick={() => deleteMessage(selected.id)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-red-600 border border-red-200 dark:border-red-900/60 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
