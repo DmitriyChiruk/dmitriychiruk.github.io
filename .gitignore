@@ -12,8 +12,9 @@ dist/
 .dev.vars
 !.env.example
 
-# Local AI handoff / private notes
+# Local AI handoff / private notes & staged media
 PROJECT_CONTEXT.local.md
+media_ready/
 
 # OS / Editor
 .DS_Store

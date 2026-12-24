@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -46,6 +46,35 @@ export default function ProjectsSection({
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [activeMediaIdx, setActiveMediaIdx] = useState(0);
   const [copiedSlug, setCopiedSlug] = useState(false);
+  const cardVideoRefs = useRef<Map<number, HTMLVideoElement>>(new Map());
+
+  const pauseAllCardVideos = useCallback(() => {
+    cardVideoRefs.current.forEach((v) => {
+      if (!v.paused) v.pause();
+    });
+  }, []);
+
+  // Pause background card previews whenever any modal (QR or Project) opens
+  useEffect(() => {
+    const onModalOpen = () => pauseAllCardVideos();
+    window.addEventListener('portfolio-modal-open', onModalOpen);
+    return () => window.removeEventListener('portfolio-modal-open', onModalOpen);
+  }, [pauseAllCardVideos]);
+
+  const handleCardEnter = (projectId: number) => {
+    if (activeIndex !== null || document.body.dataset.modalOpen === 'true') return;
+    const v = cardVideoRefs.current.get(projectId);
+    if (v) {
+      v.play().catch(() => {});
+    }
+  };
+
+  const handleCardLeave = (projectId: number) => {
+    const v = cardVideoRefs.current.get(projectId);
+    if (v) {
+      v.pause();
+    }
+  };
 
   // Build top filter tags for catalog mode
   const filterTags = useMemo(() => {
@@ -96,6 +125,7 @@ export default function ProjectsSection({
 
   const openProject = useCallback(
     (index: number) => {
+      pauseAllCardVideos();
       setActiveIndex(index);
       setActiveMediaIdx(0);
       setCopiedSlug(false);
@@ -104,7 +134,7 @@ export default function ProjectsSection({
         window.history.replaceState(null, '', `#project=${encodeURIComponent(slug)}`);
       }
     },
-    [displayedProjects]
+    [displayedProjects, pauseAllCardVideos]
   );
 
   const closeProject = useCallback(() => {
@@ -247,6 +277,8 @@ export default function ProjectsSection({
             <article
               key={project.id}
               onClick={() => openProject(idx)}
+              onMouseEnter={() => handleCardEnter(project.id)}
+              onMouseLeave={() => handleCardLeave(project.id)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
@@ -265,11 +297,14 @@ export default function ProjectsSection({
                 <div className="relative aspect-[16/9.5] w-full overflow-hidden bg-slate-100 dark:bg-zinc-950 border-b border-slate-100 dark:border-zinc-800/80">
                   {project.previewType === 'video' ? (
                     <video
+                      ref={(el) => {
+                        if (el) cardVideoRefs.current.set(project.id, el);
+                        else cardVideoRefs.current.delete(project.id);
+                      }}
                       src={project.previewUrl}
                       muted
                       loop
                       playsInline
-                      autoPlay
                       preload="metadata"
                       className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
                     />
