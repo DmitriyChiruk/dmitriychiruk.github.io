@@ -306,7 +306,7 @@ export default function ProjectsSection({
                       loop
                       playsInline
                       preload="metadata"
-                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+                      className="w-full h-full object-cover transform-gpu"
                     />
                   ) : (
                     <img
@@ -412,14 +412,18 @@ export default function ProjectsSection({
       {/* 80% Viewport Expanded Case Study Overlay Modal */}
       {activeProject && activeIndex !== null && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-md"
-          onClick={closeProject}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
           role="dialog"
           aria-modal="true"
           aria-label={activeProject.title}
         >
+          {/* Isolated GPU backdrop layer so backdrop-blur is not recomputed on every video frame */}
           <div
-            className={`relative rounded-2xl bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 shadow-2xl flex flex-col overflow-hidden ${
+            className="absolute inset-0 bg-slate-950/75 backdrop-blur-md transform-gpu"
+            onClick={closeProject}
+          />
+          <div
+            className={`relative z-10 transform-gpu rounded-2xl bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 shadow-2xl flex flex-col overflow-hidden ${
               hasMedia
                 ? 'w-[95vw] lg:w-[84vw] max-w-6xl h-[90vh] lg:h-[82vh]'
                 : 'w-[95vw] sm:w-[85vw] max-w-3xl max-h-[85vh]'
@@ -501,7 +505,7 @@ export default function ProjectsSection({
                         playsInline
                         autoPlay
                         muted
-                        className="w-full h-full max-h-[55vh] object-contain bg-black"
+                        className="w-full h-full max-h-[55vh] object-contain bg-black transform-gpu"
                       />
                     ) : currentMedia.type === 'youtube' ? (
                       <iframe
